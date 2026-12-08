@@ -71,6 +71,22 @@ export interface SavedItem {
   createdAt: string | number;
 }
 
+export interface BookingPassenger {
+  title: 'MR.' | 'MS.' | 'MRS.' | 'MSTR.' | 'MISS';
+  paxType: 'ADULT' | 'CHILD' | 'INFANT';
+  firstName: string;
+  lastName: string;
+  dob?: string;
+  gender?: string;
+  nationality?: string;
+  passportNumber?: string;
+  passportExpiry?: string;
+  passportCountry?: string;
+  frequentFlyer?: string;
+  mealPreference?: string;
+  seatPreference?: string;
+}
+
 export interface Booking {
   id: string;
   bookingRef: string;
@@ -86,6 +102,7 @@ export interface Booking {
   checkInDate: string;
   checkOutDate?: string;
   travelersCount: number;
+  passengers?: BookingPassenger[];
   baseAmount: number;
   markupAmount: number;
   taxAmount: number;
@@ -113,12 +130,10 @@ export interface Booking {
 export interface StaffInvite {
   id: string;
   email: string;
-  fullName: string;
-  displayName?: string;
+  displayName: string;
   role: 'staff' | 'manager';
   department?: string;
   active: boolean;
-  notes?: string;
   createdBy: string;
   createdAt: string | number;
   updatedAt: string | number;
@@ -376,13 +391,17 @@ export interface FlightSegment {
   originCity?: string;
   originAirport?: string;
   originTerminal?: string;
+  originTerminalRoad?: string;
   destination: string;
   destinationCity?: string;
   destinationAirport?: string;
   destinationTerminal?: string;
+  destinationTerminalRoad?: string;
   departureTime: string;
   arrivalTime: string;
   durationMinutes: number;
+  distanceKm?: number;
+  distanceMiles?: number;
   layoverMinutesAfter?: number;
   layoverAirportCode?: string;
   layoverAirportName?: string;
@@ -422,12 +441,19 @@ export interface FlightLeg {
   origin: string;
   originCity?: string;
   originAirport?: string;
+  originTerminal?: string;
+  originTerminalRoad?: string;
   destination: string;
   destinationCity?: string;
   destinationAirport?: string;
+  destinationTerminal?: string;
+  destinationTerminalRoad?: string;
+  routeCorridor?: string;
   departureTime: string;
   arrivalTime: string;
   durationMinutes: number;
+  distanceKm?: number;
+  distanceMiles?: number;
   stops: number;
   bookingCode?: string;
   cabinName?: string;
@@ -453,12 +479,19 @@ export interface FlightResult {
   origin: string;
   originCity?: string;
   originAirport?: string;
+  originTerminal?: string;
+  originTerminalRoad?: string;
   destination: string;
   destinationCity?: string;
   destinationAirport?: string;
+  destinationTerminal?: string;
+  destinationTerminalRoad?: string;
+  routeCorridor?: string;
   departureTime: string;
   arrivalTime: string;
   durationMinutes: number;
+  distanceKm?: number;
+  distanceMiles?: number;
   stops: number;
   transitSummary?: string;
   segments?: FlightSegment[];

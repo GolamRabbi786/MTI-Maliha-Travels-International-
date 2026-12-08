@@ -8,9 +8,22 @@ import {
   generateBookingRef,
   validateBookingInput,
 } from '../lib/businessLogic.ts';
-import { createBookingDoc } from '../lib/firestoreService.ts';
+import { createBookingDoc, fetchUserTravelers } from '../lib/firestoreService.ts';
 import { InlineSpinner } from './BrandEmblems.tsx';
-import type { BookingType, FlightResult, HotelResult, TravelPackage } from '../lib/types.ts';
+import {
+  buildInitialPassengerList,
+  PassengerManifestForm,
+  resizePassengerList,
+  validatePassengerManifest,
+} from './PassengerManifestForm.tsx';
+import type {
+  BookingPassenger,
+  BookingType,
+  FlightResult,
+  HotelResult,
+  SavedTraveler,
+  TravelPackage,
+} from '../lib/types.ts';
 
 export type BookingDraftTarget =
   | { type: 'flight'; item: FlightResult; checkInDate: string; checkOutDate?: string; travelers: number }
@@ -31,14 +44,20 @@ export function BookingWizardModal({
   onRequireAuth,
 }: BookingWizardModalProps) {
   const { firebaseUser, userProfile, settings, resendVerification, refreshProfile } = useAuth();
-  const [customerName, setCustomerName] = useState(
-    userProfile?.displayName || firebaseUser?.displayName || '',
+  const [savedTravelers, setSavedTravelers] = useState<SavedTraveler[]>([]);
+  const [travelersCount, setTravelersCount] = useState(target?.travelers ?? 1);
+  const [passengers, setPassengers] = useState<BookingPassenger[]>(() =>
+    buildInitialPassengerList({
+      count: target?.travelers ?? 1,
+      adults: target?.travelers ?? 1,
+      userProfile,
+      fallbackEmailName: firebaseUser?.displayName || firebaseUser?.email?.split('@')[0],
+    }),
   );
   const [customerEmail, setCustomerEmail] = useState(
     userProfile?.email || firebaseUser?.email || '',
   );
   const [customerPhone, setCustomerPhone] = useState(userProfile?.phone || '');
-  const [travelersCount, setTravelersCount] = useState(target?.travelers ?? 1);
   const [checkInDate, setCheckInDate] = useState(
     target?.checkInDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
   );
@@ -48,16 +67,40 @@ export function BookingWizardModal({
   const [verificationSent, setVerificationSent] = useState(false);
 
   useEffect(() => {
-    if (!customerName && (userProfile?.displayName || firebaseUser?.displayName)) {
-      setCustomerName(userProfile?.displayName || firebaseUser?.displayName || '');
+    if (firebaseUser) {
+      void fetchUserTravelers(firebaseUser.uid).then(setSavedTravelers).catch(() => {});
     }
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    setPassengers((prev) => resizePassengerList(prev, travelersCount, travelersCount));
+  }, [travelersCount]);
+
+  useEffect(() => {
+    setPassengers((prev) => {
+      if (prev.length === 0) return prev;
+      const p0 = prev[0];
+      if (p0.firstName && p0.passportNumber) return prev;
+      const next0: BookingPassenger = {
+        ...p0,
+        firstName: p0.firstName || userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '',
+        lastName: p0.lastName || userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '',
+        dob: p0.dob || userProfile?.dob || '',
+        gender: p0.gender || userProfile?.gender || 'Male',
+        nationality: p0.nationality || userProfile?.nationality || 'Bangladesh',
+        passportNumber: p0.passportNumber || userProfile?.passportNumber || '',
+        passportExpiry: p0.passportExpiry || userProfile?.passportExpiry || '',
+        passportCountry: p0.passportCountry || userProfile?.passportCountry || 'Bangladesh',
+      };
+      return [next0, ...prev.slice(1)];
+    });
     if (!customerEmail && (userProfile?.email || firebaseUser?.email)) {
       setCustomerEmail(userProfile?.email || firebaseUser?.email || '');
     }
     if (!customerPhone && userProfile?.phone) {
       setCustomerPhone(userProfile.phone);
     }
-  }, [userProfile, firebaseUser, customerName, customerEmail, customerPhone]);
+  }, [userProfile, firebaseUser, customerEmail, customerPhone]);
 
   const summary = useMemo(() => {
     if (!target) return null;
@@ -131,8 +174,20 @@ export function BookingWizardModal({
       return;
     }
 
+    const manifestErr = validatePassengerManifest(passengers, {
+      requireDob: target.type === 'flight' || target.type === 'package',
+      requirePassport: false,
+      travelDate: checkInDate,
+    });
+    if (manifestErr) {
+      setError(manifestErr);
+      return;
+    }
+    const lead = passengers[0];
+    const resolvedCustomerName = `${lead.title} ${lead.firstName} ${lead.lastName}`.trim();
+
     const validation = validateBookingInput({
-      customerName,
+      customerName: resolvedCustomerName,
       customerEmail,
       checkInDate,
       travelersCount,
@@ -148,7 +203,7 @@ export function BookingWizardModal({
       await createBookingDoc({
         bookingRef,
         userId: firebaseUser.uid,
-        customerName: customerName.trim(),
+        customerName: resolvedCustomerName,
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
         bookingType: summary.bookingType,
@@ -159,6 +214,7 @@ export function BookingWizardModal({
         checkInDate,
         checkOutDate: summary.checkOutDate,
         travelersCount,
+        passengers,
         baseAmount: pricing.baseAmount,
         markupAmount: pricing.markupAmount,
         taxAmount: pricing.taxAmount,
@@ -185,7 +241,7 @@ export function BookingWizardModal({
       aria-labelledby="booking-wizard-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6 my-8">
+      <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6 my-8 max-h-[92vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-slate-500">
@@ -260,24 +316,10 @@ export function BookingWizardModal({
         )}
 
         <form onSubmit={(e) => void handleConfirm(e)} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="bk-name" className="block text-xs font-medium text-slate-700 mb-1">
-                Primary Traveler Name
-              </label>
-              <input
-                id="bk-name"
-                type="text"
-                required
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Full legal name"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label htmlFor="bk-email" className="block text-xs font-medium text-slate-700 mb-1">
-                Confirmation Email
+                Confirmation Email *
               </label>
               <input
                 id="bk-email"
@@ -332,6 +374,17 @@ export function BookingWizardModal({
               </div>
             </div>
           </div>
+
+          <PassengerManifestForm
+            passengers={passengers}
+            onChange={setPassengers}
+            savedTravelers={savedTravelers}
+            travelDate={checkInDate}
+            requireDob={target.type === 'flight' || target.type === 'package'}
+            requirePassport={false}
+            showFlightPreferences={target.type === 'flight'}
+            compact
+          />
 
           <div>
             <label htmlFor="bk-notes" className="block text-xs font-medium text-slate-700 mb-1">

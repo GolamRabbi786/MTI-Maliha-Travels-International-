@@ -1,12 +1,12 @@
 {
-  "projectId": "ai-studio-applet-webapp-f12ce",
-  "appId": "1:641460589836:web:5b6c3cb459b65173c1a529",
-  "apiKey": "AIzaSyCzLhGZjCjAzV2_wE-EFLGaslm_z4QZgMw",
-  "authDomain": "ai-studio-applet-webapp-f12ce.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-mtimalihatravels-ff5cdf21-397c-4513-aba8-9e2821a497bd",
-  "storageBucket": "ai-studio-applet-webapp-f12ce.firebasestorage.app",
-  "messagingSenderId": "641460589836",
+  "projectId": "gen-lang-client-0951380852",
+  "appId": "1:513091110973:web:581ecf97eba6ef56ff0254",
+  "apiKey": "AIzaSyDIJPcWCCaF1YHlEZrmP5Bn_-MTsrRHL6I",
+  "authDomain": "gen-lang-client-0951380852.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-mtimalihatravels-d435d954-6d18-488e-b4c8-da207afd2e60",
+  "storageBucket": "gen-lang-client-0951380852.firebasestorage.app",
+  "messagingSenderId": "513091110973",
   "measurementId": "",
-  "oAuthClientId": "641460589836-pduts3kq9dgl7016v33435mdqgpqtc2l.apps.googleusercontent.com",
+  "oAuthClientId": "513091110973-j5ngpe5iqfs2j8aqd4euir48jeijodcl.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

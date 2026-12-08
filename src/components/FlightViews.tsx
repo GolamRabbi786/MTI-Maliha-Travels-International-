@@ -10,6 +10,7 @@ import {
   Clock,
   Info,
   Luggage,
+  MapPin,
   Plane,
   Plus,
   ShieldCheck,
@@ -28,9 +29,11 @@ import {
 } from '../lib/businessLogic.ts';
 import { fetchUserTravelers } from '../lib/firestoreService.ts';
 import { buildFlightItineraryMeta } from '../lib/eticketPdf.ts';
+import { formatFlightDistance, resolveFlightSegmentDistance } from '../lib/iataDirectory.ts';
 import { formatDurationMinutes } from '../lib/travelNormalizers.ts';
 import type {
   Booking,
+  BookingPassenger,
   FlightFareOption,
   FlightResult,
   FlightScope,
@@ -40,6 +43,11 @@ import type {
 } from '../lib/types.ts';
 import { AirlineLogo } from './AirlineLogo.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
+import {
+  buildInitialPassengerList,
+  PassengerManifestForm,
+  validatePassengerManifest,
+} from './PassengerManifestForm.tsx';
 import { FlightLocationCombobox, TravelDatePicker } from './SearchControls.tsx';
 import type { FlightSearchParams } from './HomeStorefront.tsx';
 
@@ -51,6 +59,46 @@ function resolveFlightScope(f: FlightResult): FlightScope {
     DOMESTIC_AIRPORT_CODES.has(f.destination.toUpperCase())
     ? 'domestic'
     : 'international';
+}
+
+function resolveLegDistanceKm(item: {
+  origin: string;
+  destination: string;
+  durationMinutes: number;
+  distanceKm?: number;
+  segments?: Array<{ origin: string; destination: string; durationMinutes: number; distanceKm?: number }>;
+}): number {
+  if (typeof item.distanceKm === 'number' && item.distanceKm > 0) {
+    return Math.round(item.distanceKm);
+  }
+  if (item.segments && item.segments.length > 0) {
+    const segSum = item.segments.reduce((sum, s) => {
+      const km =
+        typeof s.distanceKm === 'number' && s.distanceKm > 0
+          ? s.distanceKm
+          : resolveFlightSegmentDistance({
+              origin: s.origin,
+              destination: s.destination,
+              durationMinutes: s.durationMinutes,
+            }).distanceKm;
+      return sum + km;
+    }, 0);
+    if (segSum > 0) return Math.round(segSum);
+  }
+  return resolveFlightSegmentDistance({
+    origin: item.origin,
+    destination: item.destination,
+    durationMinutes: item.durationMinutes,
+  }).distanceKm;
+}
+
+function resolveFlightTotalDistanceKm(flight: FlightResult): number {
+  if (flight.multiLegs && flight.multiLegs.length > 0) {
+    return flight.multiLegs.reduce((sum, lg) => sum + resolveLegDistanceKm(lg), 0);
+  }
+  const outboundKm = resolveLegDistanceKm(flight);
+  const returnKm = flight.returnLeg ? resolveLegDistanceKm(flight.returnLeg) : 0;
+  return outboundKm + returnKm;
 }
 
 function buildFareOptionFromGds(gds: GdsBookingClassAvailability): FlightFareOption {
@@ -104,6 +152,38 @@ function formatFlightRouteChain(flight: FlightResult): string {
     return codes.join(' → ');
   }
   return `${flight.origin} ${flight.returnLeg ? '⇄' : '→'} ${flight.destination}`;
+}
+
+function formatTerminalCorridorLabel(source: {
+  origin: string;
+  originAirport?: string;
+  originTerminal?: string;
+  originTerminalRoad?: string;
+  destination: string;
+  destinationAirport?: string;
+  destinationTerminal?: string;
+  destinationTerminalRoad?: string;
+  routeCorridor?: string;
+  segments?: FlightResult['segments'];
+}): string {
+  if (source.segments && source.segments.length > 0) {
+    const stops: string[] = [];
+    source.segments.forEach((seg, idx) => {
+      if (idx === 0) {
+        const term = seg.originTerminal || source.originTerminal;
+        const road = seg.originTerminalRoad || source.originTerminalRoad;
+        stops.push(`${seg.origin}${term ? ` (${term}${road ? ` · ${road}` : ''})` : ''}`);
+      }
+      const dTerm = seg.destinationTerminal || (idx === source.segments!.length - 1 ? source.destinationTerminal : undefined);
+      const dRoad = seg.destinationTerminalRoad || (idx === source.segments!.length - 1 ? source.destinationTerminalRoad : undefined);
+      stops.push(`${seg.destination}${dTerm ? ` (${dTerm}${dRoad ? ` · ${dRoad}` : ''})` : ''}`);
+    });
+    return stops.join(' → ');
+  }
+  if (source.routeCorridor) return source.routeCorridor;
+  const oPart = `${source.origin}${source.originTerminal ? ` (${source.originTerminal}${source.originTerminalRoad ? ` · ${source.originTerminalRoad}` : ''})` : ''}`;
+  const dPart = `${source.destination}${source.destinationTerminal ? ` (${source.destinationTerminal}${source.destinationTerminalRoad ? ` · ${source.destinationTerminalRoad}` : ''})` : ''}`;
+  return `${oPart} → ${dPart}`;
 }
 
 interface FlightResultsViewProps {
@@ -1065,6 +1145,9 @@ export function FlightResultsView({
                         <span className={`font-semibold block ${flt.stops === 0 ? 'text-emerald-700' : flt.stops === 1 ? 'text-[#00026E]' : 'text-amber-700'}`}>
                           {flt.stops === 0 ? 'Direct Non-Stop' : `${flt.stops} ${flt.stops === 1 ? 'Stop' : 'Stops'}`}
                         </span>
+                        <span className="text-[10px] font-semibold text-[#00026E] block tabular-nums">
+                          {formatFlightDistance(resolveFlightTotalDistanceKm(flt), true)}
+                        </span>
                         {flt.stops > 0 && flt.transitSummary && (
                           <span className="text-[10px] text-slate-500 block max-w-[210px] truncate" title={flt.transitSummary}>
                             {flt.transitSummary}
@@ -1372,6 +1455,11 @@ export function FlightResultsView({
                                     </p>
                                     <p className="text-xs font-bold text-slate-800">{mLeg.origin}</p>
                                     <p className="text-[10px] text-slate-500 truncate">{mLeg.originCity}</p>
+                                    {(mLeg.originTerminal || mLeg.segments?.[0]?.originTerminal) && (
+                                      <p className="text-[10px] font-semibold text-blue-700 truncate">
+                                        {mLeg.originTerminal || mLeg.segments?.[0]?.originTerminal}
+                                      </p>
+                                    )}
                                   </div>
                                   <div>
                                     <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
@@ -1387,6 +1475,9 @@ export function FlightResultsView({
                                     <p className={`text-[10px] font-extrabold ${mLeg.stops === 0 ? 'text-emerald-700' : mLeg.stops === 1 ? 'text-[#00026E]' : 'text-amber-700'}`}>
                                       {mLeg.stops === 0 ? 'Direct Non-Stop' : `${mLeg.stops} ${mLeg.stops === 1 ? 'Stop' : 'Stops'}`}
                                     </p>
+                                    <p className="text-[10px] font-semibold text-slate-600 tabular-nums">
+                                      {formatFlightDistance(resolveLegDistanceKm(mLeg))}
+                                    </p>
                                   </div>
                                   <div>
                                     <p className="text-base font-extrabold text-[#00026E] tabular-nums">
@@ -1394,8 +1485,21 @@ export function FlightResultsView({
                                     </p>
                                     <p className="text-xs font-bold text-slate-800">{mLeg.destination}</p>
                                     <p className="text-[10px] text-slate-500 truncate">{mLeg.destinationCity}</p>
+                                    {(mLeg.destinationTerminal || mLeg.segments?.[mLeg.segments.length - 1]?.destinationTerminal) && (
+                                      <p className="text-[10px] font-semibold text-blue-700 truncate">
+                                        {mLeg.destinationTerminal || mLeg.segments?.[mLeg.segments.length - 1]?.destinationTerminal}
+                                      </p>
+                                    )}
                                   </div>
                                 </div>
+                              </div>
+
+                              <div className="rounded-lg bg-blue-50/50 border border-blue-100 px-3 py-1.5 text-[11px] text-slate-700 flex items-start gap-2">
+                                <MapPin className="h-3.5 w-3.5 text-[#00026E] shrink-0 mt-0.5" />
+                                <p className="leading-snug">
+                                  <span className="font-extrabold text-[#00026E]">Terminal &amp; Route: </span>
+                                  <span>{formatTerminalCorridorLabel(mLeg)}</span>
+                                </p>
                               </div>
 
                               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50/90 border border-slate-200/80 px-3 py-1.5 text-[11px] tabular-nums">
@@ -1466,6 +1570,11 @@ export function FlightResultsView({
                                 </p>
                                 <p className="text-xs font-bold text-slate-800">{flight.origin}</p>
                                 <p className="text-[10px] text-slate-500 truncate">{flight.originCity}</p>
+                                {(flight.originTerminal || flight.segments?.[0]?.originTerminal) && (
+                                  <p className="text-[10px] font-semibold text-blue-700 truncate">
+                                    {flight.originTerminal || flight.segments?.[0]?.originTerminal}
+                                  </p>
+                                )}
                               </div>
                               <div>
                                 <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
@@ -1481,6 +1590,9 @@ export function FlightResultsView({
                                 <p className={`text-[10px] font-extrabold ${flight.stops === 0 ? 'text-emerald-700' : flight.stops === 1 ? 'text-[#00026E]' : 'text-amber-700'}`}>
                                   {flight.stops === 0 ? 'Direct Non-Stop' : `${flight.stops} ${flight.stops === 1 ? 'Stop' : 'Stops'}`}
                                 </p>
+                                <p className="text-[10px] font-semibold text-slate-600 tabular-nums">
+                                  {formatFlightDistance(resolveLegDistanceKm(flight))}
+                                </p>
                               </div>
                               <div>
                                 <p className="text-base font-extrabold text-[#00026E] tabular-nums">
@@ -1488,8 +1600,23 @@ export function FlightResultsView({
                                 </p>
                                 <p className="text-xs font-bold text-slate-800">{flight.destination}</p>
                                 <p className="text-[10px] text-slate-500 truncate">{flight.destinationCity}</p>
+                                {(flight.destinationTerminal || flight.segments?.[flight.segments.length - 1]?.destinationTerminal) && (
+                                  <p className="text-[10px] font-semibold text-blue-700 truncate">
+                                    {flight.destinationTerminal || flight.segments?.[flight.segments.length - 1]?.destinationTerminal}
+                                  </p>
+                                )}
                               </div>
                             </div>
+                          </div>
+
+                          <div className="rounded-lg bg-blue-50/50 border border-blue-100 px-3 py-1.5 text-[11px] text-slate-700 flex items-start gap-2">
+                            <MapPin className="h-3.5 w-3.5 text-[#00026E] shrink-0 mt-0.5" />
+                            <p className="leading-snug">
+                              <span className="font-extrabold text-[#00026E]">
+                                {flight.returnLeg ? 'Outbound Terminal & Route: ' : 'Terminal & Route: '}
+                              </span>
+                              <span>{formatTerminalCorridorLabel(flight)}</span>
+                            </p>
                           </div>
 
                           {/* Outbound GDS Class Line (for Round Way clarity) */}
@@ -1560,6 +1687,11 @@ export function FlightResultsView({
                                     </p>
                                     <p className="text-xs font-bold text-slate-800">{flight.returnLeg.origin}</p>
                                     <p className="text-[10px] text-slate-500 truncate">{flight.returnLeg.originCity}</p>
+                                    {(flight.returnLeg.originTerminal || flight.returnLeg.segments?.[0]?.originTerminal) && (
+                                      <p className="text-[10px] font-semibold text-blue-700 truncate">
+                                        {flight.returnLeg.originTerminal || flight.returnLeg.segments?.[0]?.originTerminal}
+                                      </p>
+                                    )}
                                   </div>
                                   <div>
                                     <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
@@ -1575,6 +1707,9 @@ export function FlightResultsView({
                                     <p className={`text-[10px] font-extrabold ${flight.returnLeg.stops === 0 ? 'text-emerald-700' : flight.returnLeg.stops === 1 ? 'text-blue-800' : 'text-amber-700'}`}>
                                       {flight.returnLeg.stops === 0 ? 'Direct Non-Stop' : `${flight.returnLeg.stops} ${flight.returnLeg.stops === 1 ? 'Stop' : 'Stops'}`}
                                     </p>
+                                    <p className="text-[10px] font-semibold text-slate-600 tabular-nums">
+                                      {formatFlightDistance(resolveLegDistanceKm(flight.returnLeg))}
+                                    </p>
                                   </div>
                                   <div>
                                     <p className="text-base font-extrabold text-[#00026E] tabular-nums">
@@ -1582,8 +1717,21 @@ export function FlightResultsView({
                                     </p>
                                     <p className="text-xs font-bold text-slate-800">{flight.returnLeg.destination}</p>
                                     <p className="text-[10px] text-slate-500 truncate">{flight.returnLeg.destinationCity}</p>
+                                    {(flight.returnLeg.destinationTerminal || flight.returnLeg.segments?.[flight.returnLeg.segments.length - 1]?.destinationTerminal) && (
+                                      <p className="text-[10px] font-semibold text-blue-700 truncate">
+                                        {flight.returnLeg.destinationTerminal || flight.returnLeg.segments?.[flight.returnLeg.segments.length - 1]?.destinationTerminal}
+                                      </p>
+                                    )}
                                   </div>
                                 </div>
+                              </div>
+
+                              <div className="rounded-lg bg-blue-50/40 border border-blue-100 px-3 py-1.5 text-[11px] text-slate-700 flex items-start gap-2">
+                                <MapPin className="h-3.5 w-3.5 text-blue-700 shrink-0 mt-0.5" />
+                                <p className="leading-snug">
+                                  <span className="font-extrabold text-blue-800">Return Terminal &amp; Route: </span>
+                                  <span>{formatTerminalCorridorLabel(flight.returnLeg)}</span>
+                                </p>
                               </div>
 
                               {activeGds?.legBreakdown?.[1] && (
@@ -2121,12 +2269,17 @@ export function FlightResultsView({
                                   origin: leg.origin,
                                   originCity: leg.originCity,
                                   originAirport: leg.originAirport,
+                                  originTerminal: leg.originTerminal,
+                                  originTerminalRoad: leg.originTerminalRoad,
                                   destination: leg.destination,
                                   destinationCity: leg.destinationCity,
                                   destinationAirport: leg.destinationAirport,
+                                  destinationTerminal: leg.destinationTerminal,
+                                  destinationTerminalRoad: leg.destinationTerminalRoad,
                                   departureTime: leg.departureTime,
                                   arrivalTime: leg.arrivalTime,
                                   durationMinutes: leg.durationMinutes,
+                                  distanceKm: resolveLegDistanceKm(leg),
                                   baggageCarryOn: legGds?.carryOn ?? leg.carryOn ?? drawerFlight.baggageSummary?.carryOn,
                                   baggageChecked: legChecked,
                                   seatsLeft: legSeats,
@@ -2136,6 +2289,7 @@ export function FlightResultsView({
                           legTitle: `${leg.legLabel || `Leg ${lIdx + 1}`}: ${leg.origin} → ${leg.destination}`,
                           isReturn: false,
                           stops: leg.stops,
+                          distanceKm: resolveLegDistanceKm({ ...leg, segments: legSegments }),
                           transitSummary: leg.transitSummary,
                           legRbd,
                           legCabin,
@@ -2151,6 +2305,7 @@ export function FlightResultsView({
                           legTitle: `Outbound (${drawerFlight.origin} → ${drawerFlight.destination})`,
                           isReturn: false,
                           stops: drawerFlight.stops,
+                          distanceKm: resolveLegDistanceKm(drawerFlight),
                           transitSummary: drawerFlight.transitSummary,
                           legRbd: activeDrawerGds?.legBreakdown?.[0]?.rbd ?? drawerRbd,
                           legCabin: activeDrawerGds?.legBreakdown?.[0]?.cabinName ?? drawerCabin,
@@ -2172,12 +2327,17 @@ export function FlightResultsView({
                                     origin: drawerFlight.origin,
                                     originCity: drawerFlight.originCity,
                                     originAirport: drawerFlight.originAirport,
+                                    originTerminal: drawerFlight.originTerminal,
+                                    originTerminalRoad: drawerFlight.originTerminalRoad,
                                     destination: drawerFlight.destination,
                                     destinationCity: drawerFlight.destinationCity,
                                     destinationAirport: drawerFlight.destinationAirport,
+                                    destinationTerminal: drawerFlight.destinationTerminal,
+                                    destinationTerminalRoad: drawerFlight.destinationTerminalRoad,
                                     departureTime: drawerFlight.departureTime,
                                     arrivalTime: drawerFlight.arrivalTime,
                                     durationMinutes: drawerFlight.durationMinutes,
+                                    distanceKm: resolveLegDistanceKm(drawerFlight),
                                     baggageCarryOn: activeDrawerGds?.carryOn ?? drawerFlight.baggageSummary?.carryOn,
                                     baggageChecked: activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked,
                                     seatsLeft: activeDrawerGds?.legBreakdown?.[0]?.seatsAvailable ?? drawerSeats,
@@ -2190,6 +2350,7 @@ export function FlightResultsView({
                                 legTitle: `Return (${drawerFlight.returnLeg.origin} → ${drawerFlight.returnLeg.destination})`,
                                 isReturn: true,
                                 stops: drawerFlight.returnLeg.stops,
+                                distanceKm: resolveLegDistanceKm(drawerFlight.returnLeg),
                                 transitSummary: drawerFlight.returnLeg.transitSummary,
                                 legRbd: activeDrawerGds?.legBreakdown?.[1]?.rbd ?? drawerRbd,
                                 legCabin: activeDrawerGds?.legBreakdown?.[1]?.cabinName ?? drawerCabin,
@@ -2211,12 +2372,17 @@ export function FlightResultsView({
                                           origin: drawerFlight.returnLeg.origin,
                                           originCity: drawerFlight.returnLeg.originCity,
                                           originAirport: drawerFlight.returnLeg.originAirport,
+                                          originTerminal: drawerFlight.returnLeg.originTerminal,
+                                          originTerminalRoad: drawerFlight.returnLeg.originTerminalRoad,
                                           destination: drawerFlight.returnLeg.destination,
                                           destinationCity: drawerFlight.returnLeg.destinationCity,
                                           destinationAirport: drawerFlight.returnLeg.destinationAirport,
+                                          destinationTerminal: drawerFlight.returnLeg.destinationTerminal,
+                                          destinationTerminalRoad: drawerFlight.returnLeg.destinationTerminalRoad,
                                           departureTime: drawerFlight.returnLeg.departureTime,
                                           arrivalTime: drawerFlight.returnLeg.arrivalTime,
                                           durationMinutes: drawerFlight.returnLeg.durationMinutes,
+                                          distanceKm: resolveLegDistanceKm(drawerFlight.returnLeg),
                                           baggageCarryOn: activeDrawerGds?.carryOn ?? drawerFlight.baggageSummary?.carryOn,
                                           baggageChecked: activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked,
                                           seatsLeft: activeDrawerGds?.legBreakdown?.[1]?.seatsAvailable ?? drawerSeats,
@@ -2239,7 +2405,7 @@ export function FlightResultsView({
                         </div>
                         <div className="text-right tabular-nums">
                           <span className={`font-mono font-bold block ${group.stops === 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
-                            {group.stops === 0 ? 'Direct Non-Stop' : `${group.stops} ${group.stops === 1 ? 'Stop' : 'Stops'}`}
+                            {group.stops === 0 ? 'Direct Non-Stop' : `${group.stops} ${group.stops === 1 ? 'Stop' : 'Stops'}`} · {formatFlightDistance(group.distanceKm, true)}
                           </span>
                           <span className="text-[10px] font-mono text-slate-500">
                             Class {group.legRbd} · {group.legSeats} Left{typeof group.legTotalPrice === 'number' ? ` · ${formatPrice(group.legTotalPrice, drawerFlight.currency)}` : ''}
@@ -2281,7 +2447,7 @@ export function FlightResultsView({
                                     <span className="text-sm font-extrabold text-[#00026E] tabular-nums">
                                       {seg.departureTime.split(' ').pop()}
                                     </span>
-                                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                    <span className="text-[11px] font-semibold text-blue-700 tabular-nums">
                                       {seg.departureTime.split(' ')[0]} {seg.originTerminal ? `· ${seg.originTerminal}` : ''}
                                     </span>
                                   </div>
@@ -2289,11 +2455,26 @@ export function FlightResultsView({
                                     {seg.originCity || seg.origin} ({seg.origin})
                                   </p>
                                   <p className="text-[11px] text-slate-500">{seg.originAirport}</p>
+                                  {(seg.originTerminal || seg.originTerminalRoad) && (
+                                    <p className="text-[11px] font-medium text-blue-800 mt-0.5">
+                                      {seg.originTerminal}{seg.originTerminal && seg.originTerminalRoad ? ' · ' : ''}{seg.originTerminalRoad}
+                                    </p>
+                                  )}
                                 </div>
 
                                 <div className="py-1 px-3 rounded-lg bg-white border border-slate-200 inline-flex items-center gap-2 text-[11px] font-semibold text-slate-600 tabular-nums">
                                   <Clock className="h-3.5 w-3.5 text-[#00026E]" />
-                                  Flight Segment {segIdx + 1}: {formatDurationMinutes(seg.durationMinutes)}
+                                  Flight Segment {segIdx + 1}: {formatDurationMinutes(seg.durationMinutes)} ·{' '}
+                                  <span className="font-bold text-[#00026E]">
+                                    {formatFlightDistance(
+                                      seg.distanceKm ??
+                                        resolveFlightSegmentDistance({
+                                          origin: seg.origin,
+                                          destination: seg.destination,
+                                          durationMinutes: seg.durationMinutes,
+                                        }).distanceKm,
+                                    )}
+                                  </span>
                                 </div>
 
                                 <div className="relative">
@@ -2302,7 +2483,7 @@ export function FlightResultsView({
                                     <span className="text-sm font-extrabold text-[#00026E] tabular-nums">
                                       {seg.arrivalTime.split(' ').pop()}
                                     </span>
-                                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                    <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">
                                       {seg.arrivalTime.split(' ')[0]} {seg.destinationTerminal ? `· ${seg.destinationTerminal}` : ''}
                                     </span>
                                   </div>
@@ -2310,6 +2491,11 @@ export function FlightResultsView({
                                     {seg.destinationCity || seg.destination} ({seg.destination})
                                   </p>
                                   <p className="text-[11px] text-slate-500">{seg.destinationAirport}</p>
+                                  {(seg.destinationTerminal || seg.destinationTerminalRoad) && (
+                                    <p className="text-[11px] font-medium text-emerald-800 mt-0.5">
+                                      {seg.destinationTerminal}{seg.destinationTerminal && seg.destinationTerminalRoad ? ' · ' : ''}{seg.destinationTerminalRoad}
+                                    </p>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -2341,7 +2527,20 @@ export function FlightResultsView({
                   ))}
 
                   {/* Quick Key Facts */}
-                  <div className="rounded-xl bg-white border border-slate-200 p-4 grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-white border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Route Distance</p>
+                      <p className="font-bold text-[#00026E] mt-0.5 tabular-nums">
+                        {formatFlightDistance(resolveFlightTotalDistanceKm(drawerFlight))}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {drawerFlight.multiLegs && drawerFlight.multiLegs.length > 0
+                          ? `${drawerFlight.multiLegs.length}-Leg Multi-City Total`
+                          : drawerFlight.returnLeg
+                            ? 'Round-Trip Combined Distance'
+                            : 'Great-Circle Sector Distance'}
+                      </p>
+                    </div>
                     <div>
                       <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Baggage Feed</p>
                       <p className="font-bold text-[#00026E] mt-0.5">
@@ -2941,12 +3140,19 @@ export function FlightCheckoutView({
 }: FlightCheckoutViewProps) {
   const { firebaseUser, userProfile, settings, promotions, formatPrice } = useAuth();
   const [savedTravelers, setSavedTravelers] = useState<SavedTraveler[]>([]);
-  const [title, setTitle] = useState<'MR.' | 'MS.' | 'MRS.'>('MR.');
-  const [firstName, setFirstName] = useState(userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '');
-  const [lastName, setLastName] = useState(userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '');
+  const totalPassengers = Math.max(1, searchParams.adults + searchParams.children);
+  const [passengers, setPassengers] = useState<BookingPassenger[]>(() =>
+    buildInitialPassengerList({
+      count: totalPassengers,
+      adults: searchParams.adults,
+      children: searchParams.children,
+      userProfile,
+      fallbackEmailName: firebaseUser?.displayName || firebaseUser?.email?.split('@')[0],
+    }),
+  );
   const [email, setEmail] = useState(userProfile?.email || firebaseUser?.email || '');
   const [phone, setPhone] = useState(userProfile?.phone || '');
-  const [passportNumber, setPassportNumber] = useState(userProfile?.passportNumber || '');
+  const [specialRemarks, setSpecialRemarks] = useState('');
 
   const [selectedPromoCode, setSelectedPromoCode] = useState('');
   const [manualPromoInput, setManualPromoInput] = useState('');
@@ -2967,18 +3173,29 @@ export function FlightCheckoutView({
   }, [firebaseUser]);
 
   React.useEffect(() => {
-    if (!firstName && (userProfile?.firstName || userProfile?.displayName)) {
-      setFirstName(userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '');
-    }
-    if (!lastName && (userProfile?.lastName || userProfile?.displayName)) {
-      setLastName(userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '');
-    }
+    setPassengers((prev) => {
+      if (prev.length === 0) return prev;
+      const p0 = prev[0];
+      const shouldHydrateName = !p0.firstName && (userProfile?.firstName || userProfile?.displayName);
+      if (!shouldHydrateName && p0.passportNumber && p0.dob) return prev;
+      const next0: BookingPassenger = {
+        ...p0,
+        firstName: p0.firstName || userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '',
+        lastName: p0.lastName || userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '',
+        dob: p0.dob || userProfile?.dob || '',
+        gender: p0.gender || userProfile?.gender || 'Male',
+        nationality: p0.nationality || userProfile?.nationality || 'Bangladesh',
+        passportNumber: p0.passportNumber || userProfile?.passportNumber || '',
+        passportExpiry: p0.passportExpiry || userProfile?.passportExpiry || '',
+        passportCountry: p0.passportCountry || userProfile?.passportCountry || 'Bangladesh',
+      };
+      return [next0, ...prev.slice(1)];
+    });
     if (!email && (userProfile?.email || firebaseUser?.email)) {
       setEmail(userProfile?.email || firebaseUser?.email || '');
     }
     if (!phone && userProfile?.phone) setPhone(userProfile.phone);
-    if (!passportNumber && userProfile?.passportNumber) setPassportNumber(userProfile.passportNumber);
-  }, [userProfile, firebaseUser, firstName, lastName, email, phone, passportNumber]);
+  }, [userProfile, firebaseUser, email, phone]);
 
   const activePromo: Promotion | null = useMemo(
     () =>
@@ -3051,12 +3268,20 @@ export function FlightCheckoutView({
     }
 
     const bookingRef = generateBookingRef();
+    const addonDisplayMap: Record<string, string> = {
+      travelInsurance: 'Travel Insurance',
+      refundProtection: 'Refund Protection',
+      baggageProtection: 'Baggage Protection',
+      smsWeather: 'SMS & Weather Alerts',
+    };
     const addonsList = Object.entries(addons)
       .filter(([, v]) => v)
-      .map(([k]) => k)
+      .map(([k]) => addonDisplayMap[k] || k)
       .join(', ');
-    const fullName = `${title} ${firstName} ${lastName}`.trim();
+    const lead = passengers[0];
+    const fullName = `${lead.title} ${lead.firstName} ${lead.lastName}`.trim();
     const routeChain = formatFlightRouteChain(flight);
+    const asciiRouteChain = routeChain.replace(/→/g, '->').replace(/⇄/g, '<->');
     const flightNumbersSummary =
       flight.multiLegs && flight.multiLegs.length > 0
         ? flight.multiLegs.map((lg) => `${lg.origin}-${lg.destination}:${lg.flightNumber}`).join(', ')
@@ -3065,6 +3290,24 @@ export function FlightCheckoutView({
       flight.multiLegs && flight.multiLegs.length > 0
         ? flight.multiLegs[flight.multiLegs.length - 1].departureTime.split(' ')[0] || ''
         : '';
+    const tripSummaryNote = flight.multiLegs?.length
+      ? `Multi-City ${flight.multiLegs.length} Legs (${asciiRouteChain}).`
+      : flight.returnLeg
+        ? `Round Trip (${flight.departureTime} / Return ${flight.returnLeg.departureTime}).`
+        : `One Way (${flight.departureTime} to ${flight.arrivalTime}).`;
+    const leadDocSummary = [
+      lead.passportNumber ? `Passport: ${lead.passportNumber}` : '',
+      lead.passportExpiry ? `Exp: ${lead.passportExpiry}` : '',
+      lead.mealPreference && lead.mealPreference !== 'Standard' ? `Meal: ${lead.mealPreference}` : '',
+      lead.seatPreference && lead.seatPreference !== 'Any' ? `Seat: ${lead.seatPreference}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    const combinedNotes = [tripSummaryNote, leadDocSummary, specialRemarks.trim()]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 490);
+
     const payload: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'> = {
       bookingRef,
       userId: firebaseUser.uid,
@@ -3079,6 +3322,7 @@ export function FlightCheckoutView({
       checkInDate: searchParams.departureDate.slice(0, 32),
       checkOutDate: (searchParams.returnDate || flight.returnDate || lastMultiDate || '').slice(0, 32),
       travelersCount,
+      passengers,
       baseAmount: pricing.baseAmount,
       markupAmount: pricing.markupAmount,
       taxAmount: pricing.taxAmount,
@@ -3091,7 +3335,7 @@ export function FlightCheckoutView({
       addonsSummary: addonsList,
       status: 'pending',
       paymentStatus: 'unpaid',
-      notes: `${flight.multiLegs?.length ? `Multi-City ${flight.multiLegs.length} Legs (${routeChain}). ` : flight.returnLeg ? `Round Trip (${flight.departureTime} / Return ${flight.returnLeg.departureTime}). ` : `One Way (${flight.departureTime} → ${flight.arrivalTime}). `}${passportNumber ? `Passport: ${passportNumber}` : 'Standard E-Ticket Request'}`.slice(0, 480),
+      notes: combinedNotes,
       itineraryMeta: buildFlightItineraryMeta(flight, fare),
     };
     setReviewModalOpen(false);
@@ -3136,8 +3380,11 @@ export function FlightCheckoutView({
                             {mLeg.legLabel || `Leg ${mIdx + 1}`}: {mLeg.origin} → {mLeg.destination} · {mLeg.airline} ({mLeg.flightNumber})
                           </p>
                           <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                            Departure: {mLeg.departureTime} · Duration: {formatDurationMinutes(mLeg.durationMinutes)} · Baggage: {mLeg.checkedBaggage || fare.checkedBaggage}
+                            Departure: {mLeg.departureTime} · Duration: {formatDurationMinutes(mLeg.durationMinutes)} · Distance: {formatFlightDistance(resolveLegDistanceKm(mLeg), true)} · Baggage: {mLeg.checkedBaggage || fare.checkedBaggage}
                             {fare.rbd ? ` · Class ${fare.rbd}` : ''}
+                          </p>
+                          <p className="text-[11px] font-medium text-blue-800 mt-0.5">
+                            {formatTerminalCorridorLabel(mLeg)}
                           </p>
                         </div>
                       </div>
@@ -3154,8 +3401,11 @@ export function FlightCheckoutView({
                             {flight.origin} → {flight.destination} · {flight.airline} ({flight.flightNumber})
                           </p>
                           <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                            Departure: {flight.departureTime} · Duration: {formatDurationMinutes(flight.durationMinutes)} · Baggage: {fare.checkedBaggage}
+                            Departure: {flight.departureTime} · Duration: {formatDurationMinutes(flight.durationMinutes)} · Distance: {formatFlightDistance(resolveLegDistanceKm(flight), true)} · Baggage: {fare.checkedBaggage}
                             {fare.rbd ? ` · Class ${fare.rbd}` : ''}
+                          </p>
+                          <p className="text-[11px] font-medium text-blue-800 mt-0.5">
+                            {formatTerminalCorridorLabel(flight)}
                           </p>
                         </div>
                       </div>
@@ -3169,8 +3419,11 @@ export function FlightCheckoutView({
                               Return: {flight.returnLeg.origin} → {flight.returnLeg.destination} · {flight.returnLeg.airline} ({flight.returnLeg.flightNumber})
                             </p>
                             <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                              Return: {flight.returnLeg.departureTime} · Duration: {formatDurationMinutes(flight.returnLeg.durationMinutes)} · Baggage: {fare.checkedBaggage}
+                              Return: {flight.returnLeg.departureTime} · Duration: {formatDurationMinutes(flight.returnLeg.durationMinutes)} · Distance: {formatFlightDistance(resolveLegDistanceKm(flight.returnLeg), true)} · Baggage: {fare.checkedBaggage}
                               {fare.rbd ? ` · Class ${fare.rbd}` : ''}
+                            </p>
+                            <p className="text-[11px] font-medium text-blue-800 mt-0.5">
+                              {formatTerminalCorridorLabel(flight.returnLeg)}
                             </p>
                           </div>
                         </div>
@@ -3239,79 +3492,40 @@ export function FlightCheckoutView({
             {/* Enter Traveller Details */}
             <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-[#00026E]">Enter Traveller Details</h3>
-                {savedTravelers.length > 0 && (
-                  <select
-                    onChange={(e) => {
-                      const chosen = savedTravelers.find((t) => t.id === e.target.value);
-                      if (chosen) {
-                        setTitle(chosen.title);
-                        setFirstName(chosen.firstName);
-                        setLastName(chosen.lastName);
-                        setPassportNumber(chosen.passportNumber || '');
-                      }
-                    }}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#00026E]"
-                    defaultValue=""
-                  >
-                    <option value="">Select from Saved Travelers</option>
-                    {savedTravelers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title} {t.firstName} {t.lastName}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#00026E]">
+                    Enter Traveller Details ({passengers.length} {passengers.length === 1 ? 'Passenger' : 'Passengers'})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Provide full passport identity (Given Name, Surname, DOB, Nationality, Passport Number &amp; Expiry) for smooth check-in.
+                  </p>
+                </div>
               </div>
 
-              <div className="flex gap-2">
-                {(['MR.', 'MS.', 'MRS.'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setTitle(t)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                      title === t ? 'bg-[#00026E] text-white border-[#00026E]' : 'border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
+              <PassengerManifestForm
+                passengers={passengers}
+                onChange={setPassengers}
+                savedTravelers={savedTravelers}
+                travelDate={searchParams.departureDate}
+                requireDob
+                requirePassport={flight.flightScope === 'international'}
+                showFlightPreferences
+              />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Given Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Surname *</label>
-                  <input
-                    type="text"
-                    required
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Contact Email *</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email *</label>
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    placeholder="traveler@example.com"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number *</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Contact Phone Number *</label>
                   <input
                     type="text"
                     required
@@ -3322,11 +3536,13 @@ export function FlightCheckoutView({
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Passport / NID Number (Optional for Domestic)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Special Remarks / Wheelchair / Transit Note (Optional)</label>
                   <input
                     type="text"
-                    value={passportNumber}
-                    onChange={(e) => setPassportNumber(e.target.value)}
+                    maxLength={220}
+                    value={specialRemarks}
+                    onChange={(e) => setSpecialRemarks(e.target.value)}
+                    placeholder="Special assistance, bassinet request, or corporate desk remark"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
@@ -3401,18 +3617,28 @@ export function FlightCheckoutView({
               <button
                 type="button"
                 onClick={() => {
-                  if (!firstName.trim() || !lastName.trim()) {
-                    setError('Please enter both given name and surname before continuing.');
+                  const manifestErr = validatePassengerManifest(passengers, {
+                    requireDob: true,
+                    requirePassport: flight.flightScope === 'international',
+                    travelDate: searchParams.departureDate,
+                  });
+                  if (manifestErr) {
+                    setError(manifestErr);
                     return;
                   }
+                  const lead = passengers[0];
                   const check = validateBookingInput({
-                    customerName: `${firstName.trim()} ${lastName.trim()}`,
+                    customerName: `${lead.firstName.trim()} ${lead.lastName.trim()}`,
                     customerEmail: email.trim(),
                     checkInDate: searchParams.departureDate,
                     travelersCount,
                   });
                   if (!check.valid) {
                     setError(check.errors[0]);
+                    return;
+                  }
+                  if (!phone.trim() || phone.trim().length < 6) {
+                    setError('Please enter a valid contact phone number.');
                     return;
                   }
                   setError('');
@@ -3429,32 +3655,45 @@ export function FlightCheckoutView({
 
       {/* Review Details Modal */}
       {reviewModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-lg font-extrabold text-[#00026E]">Review Details</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 my-8">
+            <h3 className="text-lg font-extrabold text-[#00026E]">Review Traveler &amp; Flight Details</h3>
             <p className="text-xs text-slate-600">
-              Please verify your name matches your passport/NID before proceeding to the payment gateway.
+              Please verify every passenger name, date of birth, and passport matches government ID before proceeding to payment.
             </p>
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs space-y-1.5">
-              <p><strong>Traveler:</strong> {title} {firstName} {lastName}</p>
-              <p>
-                <strong>Route:</strong> {formatFlightRouteChain(flight)} (
-                {flight.multiLegs && flight.multiLegs.length > 0
-                  ? flight.multiLegs.map((lg) => lg.flightNumber).join(' / ')
-                  : `${flight.flightNumber}${flight.returnLeg ? ` / ${flight.returnLeg.flightNumber}` : ''}`}
-                )
-              </p>
-              <p>
-                <strong>Fare Class:</strong> {fare.tierName}
-                {fare.fareBasis ? ` · ${fare.fareBasis}` : ''}
-              </p>
-              <p>
-                <strong>Date:</strong>{' '}
-                {flight.multiLegs && flight.multiLegs.length > 0
-                  ? flight.multiLegs.map((lg) => `${lg.legLabel || lg.origin}: ${lg.departureTime.split(' ')[0]}`).join(' · ')
-                  : `${searchParams.departureDate}${flight.returnLeg ? ` — Return ${flight.returnDate || searchParams.returnDate}` : ''}`}
-              </p>
-              <p><strong>Payable:</strong> {formatPrice(pricing.totalAmount)}</p>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs space-y-2 max-h-72 overflow-y-auto">
+              {passengers.map((p, idx) => (
+                <div key={`rev_p_${idx}`} className={idx > 0 ? 'pt-2 border-t border-slate-200' : ''}>
+                  <p className="font-bold text-[#00026E]">
+                    Traveler {idx + 1} ({p.paxType}): {p.title} {p.firstName} {p.lastName}
+                  </p>
+                  <p className="text-slate-600 mt-0.5">
+                    DOB: {p.dob || '—'} · Gender: {p.gender || '—'} · Nationality: {p.nationality || '—'}
+                    {p.passportNumber ? ` · Passport: ${p.passportNumber}` : ''}
+                    {p.passportExpiry ? ` (Exp: ${p.passportExpiry})` : ''}
+                  </p>
+                </div>
+              ))}
+              <div className="pt-2 border-t border-slate-200 space-y-1">
+                <p>
+                  <strong>Route:</strong> {formatFlightRouteChain(flight)} (
+                  {flight.multiLegs && flight.multiLegs.length > 0
+                    ? flight.multiLegs.map((lg) => lg.flightNumber).join(' / ')
+                    : `${flight.flightNumber}${flight.returnLeg ? ` / ${flight.returnLeg.flightNumber}` : ''}`}
+                  )
+                </p>
+                <p>
+                  <strong>Fare Class:</strong> {fare.tierName}
+                  {fare.fareBasis ? ` · ${fare.fareBasis}` : ''}
+                </p>
+                <p>
+                  <strong>Date:</strong>{' '}
+                  {flight.multiLegs && flight.multiLegs.length > 0
+                    ? flight.multiLegs.map((lg) => `${lg.legLabel || lg.origin}: ${lg.departureTime.split(' ')[0]}`).join(' · ')
+                    : `${searchParams.departureDate}${flight.returnLeg ? ` — Return ${flight.returnDate || searchParams.returnDate}` : ''}`}
+                </p>
+                <p><strong>Payable:</strong> {formatPrice(pricing.totalAmount)}</p>
+              </div>
             </div>
             <div className="flex gap-3">
               <button

@@ -65,10 +65,10 @@
    ========================================================= */
 @keyframes mtiJetCruise {
   0%, 100% {
-    transform: translate3d(0px, 0px, 0) rotate(0deg);
+    transform: translate3d(-1px, 1px, 0) rotate(1.5deg);
   }
   50% {
-    transform: translate3d(2.2px, -2px, 0) rotate(-3deg);
+    transform: translate3d(2.6px, -2.4px, 0) rotate(-3.5deg);
   }
 }
 
@@ -92,10 +92,35 @@
 
 @keyframes mtiContrailPulse {
   0%, 100% {
-    opacity: 0.78;
+    opacity: 0.72;
   }
   50% {
     opacity: 1;
+  }
+}
+
+@keyframes mtiContrailFlow {
+  0% {
+    stroke-dashoffset: 24;
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.65;
+  }
+}
+
+@keyframes mtiBeaconPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
   }
 }
 
@@ -176,6 +201,28 @@
   }
 }
 
+@keyframes mtiPanelEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mtiOptionStagger {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes mtiModalEnter {
   0% {
     opacity: 0;
@@ -252,21 +299,54 @@
 .mti-orbit-reverse {
   transform-box: fill-box;
   transform-origin: center;
-  animation: mtiOrbitReverse 4.2s linear infinite;
+  animation: mtiOrbitReverse 14s linear infinite;
 }
 
 .mti-jet-cruise {
   transform-box: fill-box;
   transform-origin: center;
-  animation: mtiJetCruise 3.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: mtiJetCruise 3.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 .mti-contrail-pulse {
-  animation: mtiContrailPulse 3.2s ease-in-out infinite;
+  animation: mtiContrailPulse 2.8s ease-in-out infinite;
+}
+
+.mti-contrail-flow {
+  stroke-dasharray: 4 4;
+  animation: mtiContrailFlow 2.6s linear infinite;
+}
+
+.mti-beacon-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiBeaconPulse 2.2s ease-in-out infinite;
+}
+
+.mti-crest-badge {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.75rem;
+}
+
+.mti-crest-badge::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  width: 55%;
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.32) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translate3d(-170%, 0, 0) skewX(-22deg);
+  pointer-events: none;
+  animation: mtiSheenSweep 5.8s ease-in-out infinite;
 }
 
 .mti-logo-group:hover .mti-jet-cruise {
-  animation-duration: 1.5s;
+  animation-duration: 1.4s;
 }
 
 .mti-svc-flight-plane {
@@ -373,6 +453,14 @@
 
 .mti-dropdown-enter {
   animation: mtiDropdownEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mti-panel-enter {
+  animation: mtiPanelEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mti-option-enter {
+  animation: mtiOptionStagger 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .mti-modal-enter {
@@ -535,8 +623,12 @@ html[data-motion="balanced"] .mti-flag-badge {
 }
 
 html[data-motion="calm"] .mti-orbit-spin,
+html[data-motion="calm"] .mti-orbit-reverse,
 html[data-motion="calm"] .mti-jet-cruise,
 html[data-motion="calm"] .mti-contrail-pulse,
+html[data-motion="calm"] .mti-contrail-flow,
+html[data-motion="calm"] .mti-beacon-pulse,
+html[data-motion="calm"] .mti-crest-badge::after,
 html[data-motion="calm"] .mti-svc-flight-plane,
 html[data-motion="calm"] .mti-svc-hotel-lift,
 html[data-motion="calm"] .mti-svc-win-1,
@@ -548,14 +640,20 @@ html[data-motion="calm"] .mti-svc-gift-float,
 html[data-motion="calm"] .mti-svc-shimmer,
 html[data-motion="calm"] .mti-flag-badge,
 html[data-motion="calm"] .mti-airline-badge::after,
-html[data-motion="calm"] .mti-cta-sheen::after {
+html[data-motion="calm"] .mti-cta-sheen::after,
+html[data-motion="calm"] .mti-panel-enter,
+html[data-motion="calm"] .mti-option-enter {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .mti-orbit-spin,
+  .mti-orbit-reverse,
   .mti-jet-cruise,
   .mti-contrail-pulse,
+  .mti-contrail-flow,
+  .mti-beacon-pulse,
+  .mti-crest-badge::after,
   .mti-svc-flight-plane,
   .mti-svc-hotel-lift,
   .mti-svc-win-1,
@@ -569,6 +667,8 @@ html[data-motion="calm"] .mti-cta-sheen::after {
   .mti-airline-badge::after,
   .mti-cta-sheen::after,
   .mti-dropdown-enter,
+  .mti-panel-enter,
+  .mti-option-enter,
   .mti-modal-enter {
     animation: none !important;
     transform: none !important;

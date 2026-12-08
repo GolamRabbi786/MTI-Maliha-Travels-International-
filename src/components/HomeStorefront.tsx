@@ -29,9 +29,14 @@ import type { Promotion, TravelPackage } from '../lib/types.ts';
 import {
   FlightLocationCombobox,
   HotelDestinationCombobox,
+  TourCategoryCombobox,
+  TourDestinationCombobox,
   TravelDatePicker,
+  VisaCountryCombobox,
+  VisaTypeCombobox,
 } from './SearchControls.tsx';
 import type { AppRoute } from './TopNav.tsx';
+import { CountryFlag } from './AirlineLogo.tsx';
 import { ServiceEmblem, type ServiceEmblemId } from './BrandEmblems.tsx';
 
 function getPromoFallbackImage(promo: Promotion): string {
@@ -70,7 +75,7 @@ interface HomeStorefrontProps {
   onTabChange: (tab: 'flight' | 'hotel' | 'tour') => void;
   onSearchFlights: (params: FlightSearchParams) => void;
   onSearchHotels: (params: HotelSearchParams) => void;
-  onSearchTours: (destination: string) => void;
+  onSearchTours: (destination: string, category?: string) => void;
   onSelectTour: (pkg: TravelPackage) => void;
   onSelectVisaCountry: (countryCode: string, visaType: string) => void;
   onNavigate: (route: AppRoute) => void;
@@ -134,6 +139,7 @@ export function HomeStorefront({
 
   // Tour Search Form State
   const [tourQuery, setTourQuery] = useState("Cox's Bazar");
+  const [tourCategory, setTourCategory] = useState<string>('all');
   const [customTourOpen, setCustomTourOpen] = useState(false);
   const [customName, setCustomName] = useState(userProfile?.displayName || '');
   const [customEmail, setCustomEmail] = useState(userProfile?.email || '');
@@ -156,6 +162,25 @@ export function HomeStorefront({
   // Visa Tab State
   const [visaCountryCode, setVisaCountryCode] = useState('MY');
   const [visaTypeChoice, setVisaTypeChoice] = useState('Tourist Visa');
+
+  const tourMatchSummary = useMemo(() => {
+    const q = tourQuery.trim().toLowerCase();
+    const matches = packages.filter((p) => {
+      if (tourCategory !== 'all' && p.category !== tourCategory) return false;
+      if (q && !`${p.title} ${p.destination} ${p.description ?? ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    const minFare = matches.length > 0 ? Math.min(...matches.map((m) => m.basePrice)) : null;
+    const minDays = matches.length > 0 ? Math.min(...matches.map((m) => m.durationDays)) : null;
+    return { count: matches.length, minFare, minDays };
+  }, [packages, tourQuery, tourCategory]);
+
+  const activeVisaCountry = useMemo(
+    () =>
+      visaCountries.find((v) => v.countryCode.toUpperCase() === visaCountryCode.toUpperCase()) ??
+      visaCountries[0],
+    [visaCountries, visaCountryCode],
+  );
 
   // Deals & Offers Tabs + Modals
   const [hotDealTab, setHotDealTab] = useState<'all' | 'flight' | 'hotel' | 'tour' | 'other'>('all');
@@ -327,6 +352,7 @@ export function HomeStorefront({
               {/* FLIGHT TAB */}
               {homeWidgetTab === 'flight' && (
                 <form
+                  key="flight"
                   onSubmit={(e) => {
                     e.preventDefault();
                     setFlightFormError('');
@@ -366,7 +392,7 @@ export function HomeStorefront({
                       extraLegs: tripType === 'multicity' ? extraLegs : undefined,
                     });
                   }}
-                  className="space-y-4"
+                  className="mti-panel-enter space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#00026E]">
                     <div className="flex flex-wrap items-center gap-5">
@@ -746,7 +772,7 @@ export function HomeStorefront({
 
               {/* HOTEL TAB */}
               {homeWidgetTab === 'hotel' && (
-                <form onSubmit={handleHotelSubmit} className="space-y-4">
+                <form key="hotel" onSubmit={handleHotelSubmit} className="mti-panel-enter space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
                     <div className="md:col-span-4">
                       <HotelDestinationCombobox
@@ -888,40 +914,56 @@ export function HomeStorefront({
               {/* TOUR TAB */}
               {homeWidgetTab === 'tour' && (
                 <form
+                  key="tour"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    onSearchTours(tourQuery);
+                    onSearchTours(tourQuery, tourCategory);
                   }}
-                  className="space-y-4"
+                  className="mti-panel-enter space-y-4"
                 >
-                  <div className="mti-search-box rounded-xl border border-slate-200 bg-white px-4 py-3">
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Location / Tour Destination
-                    </span>
-                    <div className="flex items-center gap-2 mt-1">
-                      <MapPin className="h-4 w-4 text-[#00026E]" />
-                      <input
-                        type="text"
-                        list="mti-tour-destinations"
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+                    <div className="md:col-span-6">
+                      <TourDestinationCombobox
                         value={tourQuery}
-                        onChange={(e) => setTourQuery(e.target.value)}
-                        placeholder="Cox's Bazar, Sajek, Sylhet, Kathmandu..."
-                        className="w-full font-bold text-[#00026E] text-sm focus:outline-none"
+                        onChange={(dest) => setTourQuery(dest)}
+                        packages={packages}
+                        label="Location / Tour Destination"
+                        variant="hero"
                       />
-                      <datalist id="mti-tour-destinations">
-                        <option value="Cox's Bazar" />
-                        <option value="Sajek" />
-                        <option value="Sylhet" />
-                        <option value="Kathmandu" />
-                        <option value="Dubai, UAE" />
-                        <option value="London, UK" />
-                      </datalist>
+                    </div>
+                    <div className="md:col-span-3">
+                      <TourCategoryCombobox
+                        value={tourCategory}
+                        onChange={(cat) => setTourCategory(cat)}
+                        packages={packages}
+                        label="Package Style"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <button
+                        type="submit"
+                        className="mti-search-box w-full h-full text-left rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 cursor-pointer"
+                      >
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
+                          Live Package Match
+                        </span>
+                        <p className="text-sm font-extrabold text-[#00026E] tabular-nums truncate">
+                          {tourMatchSummary.count > 0
+                            ? `${tourMatchSummary.count} Package${tourMatchSummary.count > 1 ? 's' : ''} Ready`
+                            : 'Custom Quotation'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 tabular-nums truncate mt-0.5">
+                          {tourMatchSummary.minFare !== null
+                            ? `From ${formatPrice(tourMatchSummary.minFare)} · ${tourMatchSummary.minDays}D+`
+                            : 'Tailor-made itinerary on request'}
+                        </p>
+                      </button>
                     </div>
                   </div>
 
                   <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl bg-[#F5F7FA] border border-slate-200 px-4 py-3">
                     <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                      <Sparkles className="h-4 w-4 text-[#00026E]" />
+                      <Sparkles className="h-4 w-4 text-[#00026E] shrink-0" />
                       <span>
                         <strong>Need a Customized Tour?</strong> Tell us your dates &amp; budget for a bespoke package.
                       </span>
@@ -933,13 +975,13 @@ export function HomeStorefront({
                         setCustomError('');
                         setCustomTourOpen(true);
                       }}
-                      className="rounded-lg border border-[#00026E] px-3.5 py-1.5 text-xs font-bold text-[#00026E] hover:bg-[#00026E] hover:text-white transition-colors cursor-pointer"
+                      className="rounded-lg border border-[#00026E] px-3.5 py-1.5 text-xs font-bold text-[#00026E] hover:bg-[#00026E] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Request Now
                     </button>
                   </div>
 
-                  <div className="flex justify-center">
+                  <div className="flex justify-center pt-1">
                     <button
                       type="submit"
                       className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
@@ -953,46 +995,63 @@ export function HomeStorefront({
               {/* VISA TAB */}
               {homeWidgetTab === 'visa' && (
                 <form
+                  key="visa"
                   onSubmit={(e) => {
                     e.preventDefault();
                     onSelectVisaCountry(visaCountryCode, visaTypeChoice);
                   }}
-                  className="space-y-4"
+                  className="mti-panel-enter space-y-4"
                 >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="mti-search-box rounded-xl border border-slate-200 bg-white px-4 py-3">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Select Desired Country
-                      </span>
-                      <select
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+                    <div className="md:col-span-5">
+                      <VisaCountryCombobox
                         value={visaCountryCode}
-                        onChange={(e) => setVisaCountryCode(e.target.value)}
-                        className="w-full font-bold text-[#00026E] text-sm mt-1 bg-transparent focus:outline-none cursor-pointer"
-                      >
-                        {visaCountries.map((v) => (
-                          <option key={v.id} value={v.countryCode}>
-                            {v.countryName} ({v.countryCode})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(code) => setVisaCountryCode(code)}
+                        visaCountries={visaCountries}
+                        formatPrice={formatPrice}
+                        label="Desired Destination Country"
+                        variant="hero"
+                      />
                     </div>
-                    <div className="mti-search-box rounded-xl border border-slate-200 bg-white px-4 py-3">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Visa Type
-                      </span>
-                      <select
+                    <div className="md:col-span-4">
+                      <VisaTypeCombobox
                         value={visaTypeChoice}
-                        onChange={(e) => setVisaTypeChoice(e.target.value)}
-                        className="w-full font-bold text-[#00026E] text-sm mt-1 bg-transparent focus:outline-none cursor-pointer"
+                        onChange={(vt) => setVisaTypeChoice(vt)}
+                        selectedCountry={activeVisaCountry}
+                        label="Visa Category"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <button
+                        type="submit"
+                        className="mti-search-box w-full h-full text-left rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 cursor-pointer"
                       >
-                        <option>Tourist Visa</option>
-                        <option>Business Visa</option>
-                        <option>E-Visa Express</option>
-                        <option>Student Concierge</option>
-                      </select>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
+                          Embassy Snapshot
+                        </span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          {activeVisaCountry && (
+                            <CountryFlag
+                              countryCode={activeVisaCountry.countryCode}
+                              countryName={activeVisaCountry.countryName}
+                              size="sm"
+                            />
+                          )}
+                          <span className="text-sm font-extrabold text-[#00026E] tabular-nums truncate">
+                            {activeVisaCountry
+                              ? formatPrice(activeVisaCountry.processingFee, activeVisaCountry.currency)
+                              : 'View Fee'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 tabular-nums truncate mt-0.5">
+                          {activeVisaCountry
+                            ? `${activeVisaCountry.processingTime} · ${activeVisaCountry.countryName}`
+                            : 'Check required documents'}
+                        </p>
+                      </button>
                     </div>
                   </div>
-                  <div className="flex justify-center">
+                  <div className="flex justify-center pt-1">
                     <button
                       type="submit"
                       className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"

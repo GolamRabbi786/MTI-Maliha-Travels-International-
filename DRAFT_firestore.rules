@@ -12,6 +12,14 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailDocId(id) {
+      return id is string
+        && id.size() >= 3
+        && id.size() <= 200
+        && !id.matches('.*[/\\\\].*')
+        && id.matches('^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -29,9 +37,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'abubokkor3.1416@gmail.com' ||
-        request.auth.token.email == 'mdharunorroshid2000786@gmail.com'
+      return isVerified() && request.auth.token.email is string && (
+        request.auth.token.email.lower() == 'abubokkor3.1416@gmail.com' ||
+        request.auth.token.email.lower() == 'mdharunorroshid2000786@gmail.com' ||
+        request.auth.token.email.lower() == 'golamrabbiofficial786@gmail.com'
       );
     }
 
@@ -42,13 +51,35 @@ service cloud.firestore {
       );
     }
 
-    function isStaffOrAdmin() {
+    function isManager() {
       return isAdmin() || (
         isVerified() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active' &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['staff', 'manager', 'admin']
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager'
       );
+    }
+
+    function isStaff() {
+      return isManager() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff'
+      );
+    }
+
+    function isStaffOrAdmin() {
+      return isStaff();
+    }
+
+    function hasActiveRoleInvite(expectedRole) {
+      return isVerified()
+        && request.auth.token.email is string
+        && isValidEmailDocId(request.auth.token.email.lower())
+        && exists(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.active == true
+        && get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower())).data.role == expectedRole;
     }
 
     function isOwner(userId) {
@@ -137,6 +168,29 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBookingPassenger(p) {
+      return p is map
+        && p.keys().hasAll(['title', 'paxType', 'firstName', 'lastName'])
+        && p.keys().hasOnly([
+          'title', 'paxType', 'firstName', 'lastName', 'dob', 'gender',
+          'nationality', 'passportNumber', 'passportExpiry', 'passportCountry',
+          'frequentFlyer', 'mealPreference', 'seatPreference'
+        ])
+        && p.title in ['MR.', 'MS.', 'MRS.', 'MSTR.', 'MISS']
+        && p.paxType in ['ADULT', 'CHILD', 'INFANT']
+        && p.firstName is string && p.firstName.size() >= 1 && p.firstName.size() <= 80
+        && p.lastName is string && p.lastName.size() >= 1 && p.lastName.size() <= 80
+        && (!('dob' in p) || (p.dob is string && p.dob.size() <= 32))
+        && (!('gender' in p) || (p.gender is string && p.gender.size() <= 24))
+        && (!('nationality' in p) || (p.nationality is string && p.nationality.size() <= 80))
+        && (!('passportNumber' in p) || (p.passportNumber is string && p.passportNumber.size() <= 40))
+        && (!('passportExpiry' in p) || (p.passportExpiry is string && p.passportExpiry.size() <= 32))
+        && (!('passportCountry' in p) || (p.passportCountry is string && p.passportCountry.size() <= 80))
+        && (!('frequentFlyer' in p) || (p.frequentFlyer is string && p.frequentFlyer.size() <= 60))
+        && (!('mealPreference' in p) || (p.mealPreference is string && p.mealPreference.size() <= 40))
+        && (!('seatPreference' in p) || (p.seatPreference is string && p.seatPreference.size() <= 40));
+    }
+
     function isValidBooking(data) {
       return data.keys().hasAll([
           'id', 'bookingRef', 'userId', 'customerName', 'customerEmail',
@@ -147,11 +201,11 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'bookingRef', 'userId', 'customerName', 'customerEmail', 'customerPhone',
           'bookingType', 'title', 'subtitle', 'origin', 'destination',
-          'checkInDate', 'checkOutDate', 'travelersCount',
+          'checkInDate', 'checkOutDate', 'travelersCount', 'passengers',
           'baseAmount', 'markupAmount', 'taxAmount', 'discountAmount', 'totalAmount', 'currency',
           'provider', 'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
           'ticketDeliveryStatus', 'ticketDeliveredAt', 'promoCode', 'paymentMethod', 'addonsSummary',
-          'status', 'paymentStatus', 'notes', 'createdAt', 'updatedAt'
+          'status', 'paymentStatus', 'notes', 'itineraryMeta', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.bookingRef is string && data.bookingRef.size() >= 4 && data.bookingRef.size() <= 32
@@ -167,6 +221,7 @@ service cloud.firestore {
         && data.checkInDate is string && data.checkInDate.size() >= 4 && data.checkInDate.size() <= 32
         && (!('checkOutDate' in data) || (data.checkOutDate is string && data.checkOutDate.size() <= 32))
         && data.travelersCount is int && data.travelersCount >= 1 && data.travelersCount <= 20
+        && (!('passengers' in data) || (data.passengers is list && data.passengers.size() <= 20 && (data.passengers.size() == 0 || isValidBookingPassenger(data.passengers[0]))))
         && data.baseAmount is number && data.baseAmount >= 0 && data.baseAmount <= 100000000
         && data.markupAmount is number && data.markupAmount >= 0 && data.markupAmount <= 50000000
         && data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 50000000
@@ -186,6 +241,7 @@ service cloud.firestore {
         && data.status in ['pending', 'confirmed', 'checked_in', 'completed', 'cancelled']
         && data.paymentStatus in ['unpaid', 'paid', 'refunded']
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!('itineraryMeta' in data) || (data.itineraryMeta is string && data.itineraryMeta.size() <= 2400))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -433,6 +489,24 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'email', 'displayName', 'role', 'department',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidEmailDocId(data.id)
+        && isValidEmailDocId(data.email)
+        && data.id == data.email
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['staff', 'manager']
+        && (!('department' in data) || (data.department is string && data.department.size() <= 80))
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /test/{docId} {
@@ -441,8 +515,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isStaffOrAdmin());
-      allow list: if isStaffOrAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(userId) && (isOwner(userId) || isManager());
+      allow list: if isManager() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
@@ -456,7 +530,8 @@ service cloud.firestore {
             incoming().accountStatus == 'active' &&
             (
               incoming().role == 'customer' ||
-              (isBootstrappedAdmin() && incoming().role == 'admin')
+              (isBootstrappedAdmin() && incoming().role == 'admin') ||
+              (incoming().role in ['staff', 'manager'] && hasActiveRoleInvite(incoming().role))
             )
           )
         );
@@ -477,6 +552,17 @@ service cloud.firestore {
               'firstName', 'lastName', 'dob', 'nid', 'gender', 'maritalStatus',
               'presentAddress', 'permanentAddress', 'passportNumber', 'passportExpiry', 'passportCountry',
               'emergencyContact', 'nationality', 'religion', 'preferredLanguage', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().accountStatus == 'active' &&
+            existing().role == 'customer' &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().role in ['staff', 'manager'] &&
+            hasActiveRoleInvite(incoming().role) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'company', 'displayName', 'updatedAt'
             ])
           )
         );
@@ -535,6 +621,31 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
     }
 
+    match /staff_invites/{emailKey} {
+      allow get: if isValidEmailDocId(emailKey) && (
+        isAdmin() ||
+        (isVerified() && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidEmailDocId(emailKey)
+        && isValidStaffInvite(incoming())
+        && incoming().id == emailKey
+        && incoming().email == emailKey
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidEmailDocId(emailKey)
+        && isValidStaffInvite(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidEmailDocId(emailKey) && isAdmin();
+    }
+
     match /bookings/{bookingId} {
       allow get: if isValidId(bookingId) && (
         isStaffOrAdmin() ||
@@ -548,7 +659,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isStaffOrAdmin() ||
+          isManager() ||
           (
             incoming().userId == request.auth.uid &&
             incoming().status == 'pending' &&
@@ -568,7 +679,15 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isStaffOrAdmin() ||
+          isManager() ||
+          (
+            isStaff() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
+              'ticketDeliveryStatus', 'ticketDeliveredAt', 'status', 'paymentStatus',
+              'notes', 'updatedAt'
+            ])
+          ) ||
           (
             existing().userId == request.auth.uid &&
             !(existing().status in ['completed', 'cancelled']) &&
@@ -580,16 +699,16 @@ service cloud.firestore {
     }
 
     match /packages/{packageId} {
-      allow get: if isValidId(packageId) && (existing().active == true || isStaffOrAdmin());
-      allow list: if resource.data.active == true || isStaffOrAdmin();
-      allow create: if isStaffOrAdmin()
+      allow get: if isValidId(packageId) && (existing().active == true || isManager());
+      allow list: if resource.data.active == true || isManager();
+      allow create: if isManager()
         && isValidId(packageId)
         && isValidPackage(incoming())
         && incoming().id == packageId
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isStaffOrAdmin()
+      allow update: if isManager()
         && isValidId(packageId)
         && isValidPackage(incoming())
         && incoming().id == existing().id
@@ -608,16 +727,16 @@ service cloud.firestore {
     }
 
     match /promotions/{promoId} {
-      allow get: if isValidId(promoId) && (existing().active == true || isStaffOrAdmin());
-      allow list: if resource.data.active == true || isStaffOrAdmin();
-      allow create: if isStaffOrAdmin()
+      allow get: if isValidId(promoId) && (existing().active == true || isManager());
+      allow list: if resource.data.active == true || isManager();
+      allow create: if isManager()
         && isValidId(promoId)
         && isValidPromotion(incoming())
         && incoming().id == promoId
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isStaffOrAdmin()
+      allow update: if isManager()
         && isValidId(promoId)
         && isValidPromotion(incoming())
         && incoming().id == existing().id
@@ -628,16 +747,16 @@ service cloud.firestore {
     }
 
     match /manual_flights/{flightId} {
-      allow get: if isValidId(flightId) && (existing().active == true || isStaffOrAdmin());
-      allow list: if resource.data.active == true || isStaffOrAdmin();
-      allow create: if isStaffOrAdmin()
+      allow get: if isValidId(flightId) && (existing().active == true || isManager());
+      allow list: if resource.data.active == true || isManager();
+      allow create: if isManager()
         && isValidId(flightId)
         && isValidManualFlight(incoming())
         && incoming().id == flightId
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isStaffOrAdmin()
+      allow update: if isManager()
         && isValidId(flightId)
         && isValidManualFlight(incoming())
         && incoming().id == existing().id
@@ -648,16 +767,16 @@ service cloud.firestore {
     }
 
     match /visa_countries/{countryId} {
-      allow get: if isValidId(countryId) && (existing().active == true || isStaffOrAdmin());
-      allow list: if resource.data.active == true || isStaffOrAdmin();
-      allow create: if isStaffOrAdmin()
+      allow get: if isValidId(countryId) && (existing().active == true || isManager());
+      allow list: if resource.data.active == true || isManager();
+      allow create: if isManager()
         && isValidId(countryId)
         && isValidVisaCountry(incoming())
         && incoming().id == countryId
         && incoming().updatedBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isStaffOrAdmin()
+      allow update: if isManager()
         && isValidId(countryId)
         && isValidVisaCountry(incoming())
         && incoming().id == existing().id
@@ -689,8 +808,8 @@ service cloud.firestore {
     }
 
     match /reviews/{reviewId} {
-      allow get: if isValidId(reviewId) && (existing().status == 'published' || isStaffOrAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
-      allow list: if resource.data.status == 'published' || isStaffOrAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get: if isValidId(reviewId) && (existing().status == 'published' || isManager() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if resource.data.status == 'published' || isManager() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isVerified()
         && isValidId(reviewId)
         && isValidReview(incoming())
@@ -699,7 +818,7 @@ service cloud.firestore {
         && incoming().status == 'published'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isStaffOrAdmin()
+      allow update: if isManager()
         && isValidId(reviewId)
         && isValidReview(incoming())
         && incoming().id == existing().id

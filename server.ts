@@ -14,6 +14,7 @@ import {
 } from './src/lib/travelNormalizers.ts';
 import type { FlightResult, MultiCityLegInput } from './src/lib/types.ts';
 import {
+  resolveAirlineCodeForBooking,
   searchHotelDestinations,
   searchIataAirportsAndAirlines,
 } from './src/lib/iataDirectory.ts';
@@ -26,6 +27,7 @@ const BOOKING_LEGACY_HOST = 'booking-com.p.rapidapi.com';
 
 const IATA_REGEX = /^[A-Z]{3}$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const airlineLogoCache = new Map<string, { contentType: string; data: Buffer }>();
 
 function cleanQueryText(input: unknown, maxLen = 80): string {
   if (typeof input !== 'string') return '';
@@ -61,6 +63,68 @@ async function createApp() {
       pricelineConfigured: Boolean(process.env.PRICELINE_RAPIDAPI_KEY?.trim()),
       bookingConfigured: Boolean(process.env.BOOKING_RAPIDAPI_KEY?.trim()),
     });
+  });
+
+  app.get('/api/airline-logo/:code', async (req: Request, res: Response) => {
+    const raw = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!/^[A-Z0-9]{2,3}$/.test(raw)) {
+      return res.status(400).json({ error: 'Invalid airline code' });
+    }
+    const resolved = resolveAirlineCodeForBooking({ airlineCode: raw });
+    const clean = resolved !== 'MT' ? resolved : raw.slice(0, 2);
+
+    const cached = airlineLogoCache.get(clean);
+    if (cached) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.send(cached.data);
+    }
+
+    const airlinesDir = path.resolve(__dirname, 'public', 'assets', 'airlines');
+    for (const ext of ['png', 'svg'] as const) {
+      const localFile = path.join(airlinesDir, `${clean}.${ext}`);
+      if (fs.existsSync(localFile)) {
+        const buf = fs.readFileSync(localFile);
+        const contentType = ext === 'svg' ? 'image/svg+xml' : 'image/png';
+        airlineLogoCache.set(clean, { contentType, data: buf });
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(buf);
+      }
+    }
+
+    const remoteUrls = [
+      `https://pics.avs.io/240/240/${clean}.png`,
+      `https://images.kiwi.com/airlines/64x64/${clean}.png`,
+      `https://content.airhex.com/content/logos/airlines_${clean}_200_200_s.png`,
+    ];
+
+    for (const url of remoteUrls) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      try {
+        const upstream = await fetch(url, { signal: controller.signal });
+        if (upstream.ok) {
+          const contentType = upstream.headers.get('content-type') || 'image/png';
+          if (contentType.startsWith('image/')) {
+            const arrBuf = await upstream.arrayBuffer();
+            const buf = Buffer.from(arrBuf);
+            if (buf.length > 220) {
+              airlineLogoCache.set(clean, { contentType, data: buf });
+              res.setHeader('Content-Type', contentType);
+              res.setHeader('Cache-Control', 'public, max-age=86400');
+              return res.send(buf);
+            }
+          }
+        }
+      } catch {
+        // try next upstream logo CDN
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return res.status(404).json({ error: 'Logo not found' });
   });
 
   app.get('/api/flights/airports', async (req: Request, res: Response) => {

@@ -118,6 +118,10 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
 
   const handleCancel = async (bk: Booking) => {
     setError(null);
+    if (!firebaseUser?.emailVerified) {
+      setError('Please verify your email address in your Profile before modifying a booking.');
+      return;
+    }
     try {
       await cancelBookingCustomer(bk.id, 'Cancelled by traveler from My Trips');
       await loadBookings();

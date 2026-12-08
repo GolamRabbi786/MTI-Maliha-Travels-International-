@@ -93,6 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [manualFlights, setManualFlights] = useState<ManualFlight[]>(STARTER_MANUAL_FLIGHTS);
   const [savedItems, setSavedItems] = useState<SavedItem[]>([]);
   const syncInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+  const pendingSignUpNameRef = useRef<string | null>(null);
 
   const refreshSettings = useCallback(async () => {
     try {
@@ -134,7 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const syncUserStrict = useCallback(async (user: User | null) => {
+  const syncUserStrict = useCallback(async (user: User | null, overrideDisplayName?: string) => {
     if (!user) {
       setUserProfile(null);
       setHasAdminDoc(false);
@@ -145,11 +146,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (existingPromise) {
       return existingPromise;
     }
+    const resolvedDisplayName =
+      overrideDisplayName?.trim() || pendingSignUpNameRef.current?.trim() || user.displayName;
     const task = (async () => {
       const profile = await ensureUserProfile({
         uid: user.uid,
         email: user.email,
-        displayName: user.displayName,
+        displayName: resolvedDisplayName,
         photoURL: user.photoURL,
         emailVerified: user.emailVerified,
       });
@@ -248,17 +251,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const registerWithEmail = useCallback(
     async (name: string, email: string, password: string) => {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      if (name.trim()) {
-        await updateProfile(cred.user, { displayName: name.trim() });
-      }
+      const cleanName = name.trim();
+      pendingSignUpNameRef.current = cleanName || null;
       try {
-        await sendEmailVerification(cred.user);
-      } catch {
-        // Non-fatal if verification email rate-limited
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (cleanName) {
+          await updateProfile(cred.user, { displayName: cleanName });
+        }
+        try {
+          await sendEmailVerification(cred.user);
+        } catch {
+          // Non-fatal if verification email rate-limited
+        }
+        setFirebaseUser(cred.user);
+        await syncUserStrict(cred.user, cleanName);
+      } finally {
+        pendingSignUpNameRef.current = null;
       }
-      setFirebaseUser(cred.user);
-      await syncUserStrict(cred.user);
     },
     [syncUserStrict],
   );

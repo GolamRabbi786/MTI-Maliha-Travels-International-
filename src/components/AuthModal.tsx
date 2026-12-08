@@ -27,7 +27,7 @@ function formatAuthError(err: unknown): string {
     return 'This app domain is not yet authorized in Firebase Authentication. Reload once after Firebase setup completes.';
   }
   if (code === 'auth/operation-not-allowed' || msg.includes('auth/operation-not-allowed')) {
-    return 'Google or Email sign-in is not enabled in Firebase Authentication yet.';
+    return 'Email/Password sign-in is not enabled in Firebase Authentication yet. Continue with Google, or enable Email/Password under Authentication -> Sign-in method in Firebase Console.';
   }
   if (
     code === 'auth/account-exists-with-different-credential' ||

@@ -33,6 +33,7 @@ import type {
   AccountStatus,
   AuditLog,
   Booking,
+  BookingPassenger,
   BookingStatus,
   BusinessSettings,
   Inquiry,
@@ -115,11 +116,10 @@ function mapStaffInviteDoc(id: string, data: Record<string, unknown>): StaffInvi
   return {
     id,
     email: String(data.email ?? id).toLowerCase(),
-    fullName: String(data.fullName ?? ''),
+    displayName: String(data.displayName ?? data.fullName ?? ''),
     role: data.role === 'manager' ? 'manager' : 'staff',
     department: data.department ? String(data.department) : '',
     active: Boolean(data.active ?? true),
-    notes: data.notes ? String(data.notes) : '',
     createdBy: String(data.createdBy ?? ''),
     createdAt: normalizeTimestamp(data.createdAt),
     updatedAt: normalizeTimestamp(data.updatedAt),
@@ -195,7 +195,7 @@ export async function ensureUserProfile(firebaseUser: {
       ) {
         const nextCompany = clampStr(validInvite.department || String(data.company ?? ''), 120);
         const nextDisplayName =
-          clampStr(String(data.displayName || validInvite.fullName || 'Team Member'), 100) ||
+          clampStr(String(data.displayName || validInvite.displayName || 'Team Member'), 100) ||
           'Team Member';
         await updateDoc(userRef, {
           role: validInvite.role,
@@ -233,7 +233,7 @@ export async function ensureUserProfile(firebaseUser: {
     const rawName =
       clampStr(
         firebaseUser.displayName ||
-          validInvite?.fullName ||
+          validInvite?.displayName ||
           firebaseUser.email?.split('@')[0] ||
           'Traveler',
         100,
@@ -467,11 +467,21 @@ export async function saveGlobalSettings(settings: BusinessSettings): Promise<vo
       : DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods,
     paymentGatewayNote: clampStr(settings.paymentGatewayNote ?? DEFAULT_BUSINESS_SETTINGS.paymentGatewayNote, 400),
     defaultCurrency: clampStr(settings.defaultCurrency, 8) || 'BDT',
-    exchangeRateBdt: Math.max(1, Math.min(1000, Number(settings.exchangeRateBdt ?? 120))),
-    flightMarkupPercent: Number(settings.flightMarkupPercent),
-    hotelMarkupPercent: Number(settings.hotelMarkupPercent),
-    serviceFeeFlat: Number(settings.serviceFeeFlat),
-    taxPercent: Number(settings.taxPercent),
+    exchangeRateBdt: Number.isFinite(Number(settings.exchangeRateBdt))
+      ? Math.max(1, Math.min(1000, Number(settings.exchangeRateBdt)))
+      : DEFAULT_BUSINESS_SETTINGS.exchangeRateBdt,
+    flightMarkupPercent: Number.isFinite(Number(settings.flightMarkupPercent))
+      ? Math.max(0, Math.min(100, Number(settings.flightMarkupPercent)))
+      : DEFAULT_BUSINESS_SETTINGS.flightMarkupPercent,
+    hotelMarkupPercent: Number.isFinite(Number(settings.hotelMarkupPercent))
+      ? Math.max(0, Math.min(100, Number(settings.hotelMarkupPercent)))
+      : DEFAULT_BUSINESS_SETTINGS.hotelMarkupPercent,
+    serviceFeeFlat: Number.isFinite(Number(settings.serviceFeeFlat))
+      ? Math.max(0, Math.min(5000, Number(settings.serviceFeeFlat)))
+      : DEFAULT_BUSINESS_SETTINGS.serviceFeeFlat,
+    taxPercent: Number.isFinite(Number(settings.taxPercent))
+      ? Math.max(0, Math.min(50, Number(settings.taxPercent)))
+      : DEFAULT_BUSINESS_SETTINGS.taxPercent,
     announcementBanner: clampStr(settings.announcementBanner ?? '', 240),
     maintenanceMode: Boolean(settings.maintenanceMode),
     allowNewRegistrations: Boolean(settings.allowNewRegistrations),
@@ -1126,6 +1136,37 @@ function extractTicketMeta(rawNotes: string): {
   };
 }
 
+const VALID_PASSENGER_TITLES = new Set(['MR.', 'MS.', 'MRS.', 'MSTR.', 'MISS']);
+const VALID_PAX_TYPES = new Set(['ADULT', 'CHILD', 'INFANT']);
+
+export function sanitizeBookingPassengers(
+  passengers: BookingPassenger[] | undefined,
+): BookingPassenger[] {
+  if (!Array.isArray(passengers) || passengers.length === 0) return [];
+  return passengers.slice(0, 20).map((p) => {
+    const titleRaw = String(p.title ?? 'MR.').toUpperCase();
+    const title = (VALID_PASSENGER_TITLES.has(titleRaw) ? titleRaw : 'MR.') as BookingPassenger['title'];
+    const paxRaw = String(p.paxType ?? 'ADULT').toUpperCase();
+    const paxType = (VALID_PAX_TYPES.has(paxRaw) ? paxRaw : 'ADULT') as BookingPassenger['paxType'];
+    const clean: BookingPassenger = {
+      title,
+      paxType,
+      firstName: clampStr(p.firstName, 80) || 'Traveler',
+      lastName: clampStr(p.lastName, 80) || 'Guest',
+    };
+    if (p.dob) clean.dob = clampStr(p.dob, 32);
+    if (p.gender) clean.gender = clampStr(p.gender, 24);
+    if (p.nationality) clean.nationality = clampStr(p.nationality, 80);
+    if (p.passportNumber) clean.passportNumber = clampStr(p.passportNumber, 40).toUpperCase();
+    if (p.passportExpiry) clean.passportExpiry = clampStr(p.passportExpiry, 32);
+    if (p.passportCountry) clean.passportCountry = clampStr(p.passportCountry, 80);
+    if (p.frequentFlyer) clean.frequentFlyer = clampStr(p.frequentFlyer, 60);
+    if (p.mealPreference) clean.mealPreference = clampStr(p.mealPreference, 40);
+    if (p.seatPreference) clean.seatPreference = clampStr(p.seatPreference, 40);
+    return clean;
+  });
+}
+
 function mapBookingDoc(id: string, d: Record<string, unknown>): Booking {
   const rawNotes = d.notes ? String(d.notes) : '';
   const meta = extractTicketMeta(rawNotes);
@@ -1137,6 +1178,9 @@ function mapBookingDoc(id: string, d: Record<string, unknown>): Booking {
       ? d.ticketDeliveryStatus
       : meta.ticketDeliveryStatus ?? 'pending';
   const ticketDeliveredAt = d.ticketDeliveredAt ? String(d.ticketDeliveredAt) : meta.ticketDeliveredAt || '';
+  const passengers = Array.isArray(d.passengers)
+    ? sanitizeBookingPassengers(d.passengers as BookingPassenger[])
+    : undefined;
 
   return {
     id,
@@ -1153,6 +1197,7 @@ function mapBookingDoc(id: string, d: Record<string, unknown>): Booking {
     checkInDate: String(d.checkInDate ?? ''),
     checkOutDate: d.checkOutDate ? String(d.checkOutDate) : '',
     travelersCount: Number(d.travelersCount ?? 1),
+    ...(passengers && passengers.length > 0 ? { passengers } : {}),
     baseAmount: Number(d.baseAmount ?? 0),
     markupAmount: Number(d.markupAmount ?? 0),
     taxAmount: Number(d.taxAmount ?? 0),
@@ -1184,6 +1229,7 @@ export async function createBookingDoc(
   const id = makeSafeId('bk');
   const path = `bookings/${id}`;
   try {
+    const cleanPassengers = sanitizeBookingPassengers(input.passengers);
     const payload: Record<string, unknown> = {
       id,
       bookingRef: clampStr(input.bookingRef, 32) || `INVWE${Date.now().toString().slice(-8)}`,
@@ -1216,6 +1262,7 @@ export async function createBookingDoc(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (cleanPassengers.length > 0) payload.passengers = cleanPassengers;
     if (input.itineraryMeta) payload.itineraryMeta = clampStr(input.itineraryMeta, 2400);
     if (input.reservationPnr) payload.reservationPnr = clampStr(input.reservationPnr, 40).toUpperCase();
     if (input.airlinePnr) payload.airlinePnr = clampStr(input.airlinePnr, 40).toUpperCase();
@@ -1778,11 +1825,11 @@ export async function fetchStaffInvitesAdmin(): Promise<StaffInvite[]> {
 
 export async function saveStaffInviteAdmin(input: {
   email: string;
-  fullName: string;
+  displayName?: string;
+  fullName?: string;
   role: 'staff' | 'manager';
   department?: string;
   active: boolean;
-  notes?: string;
 }): Promise<string> {
   const actorUid = auth.currentUser?.uid;
   if (!actorUid) throw new Error('Admin authentication required.');
@@ -1794,26 +1841,26 @@ export async function saveStaffInviteAdmin(input: {
   try {
     const ref = doc(db, 'staff_invites', emailKey);
     const snap = await getDoc(ref);
-    const cleanFullName = clampStr(input.fullName, 100) || emailKey.split('@')[0];
+    const cleanDisplayName =
+      clampStr(input.displayName ?? input.fullName ?? '', 100) || emailKey.split('@')[0];
     const assignedRole = input.role === 'manager' ? 'manager' : 'staff';
+    const cleanDepartment = clampStr(input.department ?? '', 80);
     if (snap.exists()) {
       await updateDoc(ref, {
-        fullName: cleanFullName,
+        displayName: cleanDisplayName,
         role: assignedRole,
-        department: clampStr(input.department ?? '', 120),
+        department: cleanDepartment,
         active: Boolean(input.active),
-        notes: clampStr(input.notes ?? '', 300),
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
         id: emailKey,
         email: emailKey,
-        fullName: cleanFullName,
+        displayName: cleanDisplayName,
         role: assignedRole,
-        department: clampStr(input.department ?? '', 120),
+        department: cleanDepartment,
         active: Boolean(input.active),
-        notes: clampStr(input.notes ?? '', 300),
         createdBy: actorUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),

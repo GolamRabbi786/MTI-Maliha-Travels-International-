@@ -19,23 +19,32 @@ import {
   generateBookingRef,
   validateBookingInput,
 } from '../lib/businessLogic.ts';
-import { createInquiryDoc } from '../lib/firestoreService.ts';
-import type { Booking, Promotion, TravelPackage } from '../lib/types.ts';
+import { createInquiryDoc, fetchUserTravelers } from '../lib/firestoreService.ts';
+import type { Booking, BookingPassenger, Promotion, SavedTraveler, TravelPackage } from '../lib/types.ts';
+import { TourDestinationCombobox } from './SearchControls.tsx';
+import {
+  buildInitialPassengerList,
+  PassengerManifestForm,
+  resizePassengerList,
+  validatePassengerManifest,
+} from './PassengerManifestForm.tsx';
 
 interface TourResultsViewProps {
   initialQuery: string;
+  initialCategory?: string;
   onSelectTour: (pkg: TravelPackage) => void;
   onOpenAuth: () => void;
 }
 
 export function TourResultsView({
   initialQuery,
+  initialCategory = 'all',
   onSelectTour,
   onOpenAuth,
 }: TourResultsViewProps) {
   const { firebaseUser, packages, formatPrice, savedItems, toggleSavedItem } = useAuth();
   const [searchText, setSearchText] = useState(initialQuery);
-  const [categoryTab, setCategoryTab] = useState<string>('all');
+  const [categoryTab, setCategoryTab] = useState<string>(initialCategory || 'all');
   const sliderMaxDuration = useMemo(
     () => Math.max(14, ...packages.map((p) => p.durationDays || 1)),
     [packages],
@@ -46,6 +55,10 @@ export function TourResultsView({
   useEffect(() => {
     setSearchText(initialQuery);
   }, [initialQuery]);
+
+  useEffect(() => {
+    setCategoryTab(initialCategory || 'all');
+  }, [initialCategory]);
 
   useEffect(() => {
     setMaxDuration(sliderMaxDuration);
@@ -78,17 +91,21 @@ export function TourResultsView({
     <div className="bg-[#F5F7FA] min-h-screen pb-12">
       <div className="bg-[#00026E] text-white py-5">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 flex flex-wrap items-center gap-3">
-          <input
-            type="text"
+          <TourDestinationCombobox
             value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Search Cox's Bazar, Sajek, Kathmandu, Dubai..."
-            className="mti-search-box-header flex-1 min-w-[220px] rounded-lg bg-white/10 border border-white/25 px-4 py-2 text-xs font-bold text-white placeholder:text-blue-200 focus:outline-none"
+            onChange={(dest) => setSearchText(dest)}
+            packages={packages}
+            label="Destination"
+            variant="header"
+            className="flex-1 min-w-[240px]"
           />
           <button
             type="button"
-            onClick={() => setSearchText('')}
-            className="mti-cta-sheen rounded-lg bg-[#FCCD03] px-4 py-2 text-xs font-extrabold text-[#00026E] cursor-pointer"
+            onClick={() => {
+              setSearchText('');
+              setCategoryTab('all');
+            }}
+            className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-5 py-3 text-xs font-extrabold text-[#00026E] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Show All
           </button>
@@ -245,6 +262,15 @@ export function TourDetailsView({
 }: TourDetailsViewProps) {
   const { firebaseUser, userProfile, settings, promotions, formatPrice } = useAuth();
   const [travelers, setTravelers] = useState(2);
+  const [savedTravelers, setSavedTravelers] = useState<SavedTraveler[]>([]);
+  const [passengers, setPassengers] = useState<BookingPassenger[]>(() =>
+    buildInitialPassengerList({
+      count: 2,
+      adults: 2,
+      userProfile,
+      fallbackEmailName: firebaseUser?.displayName || firebaseUser?.email?.split('@')[0],
+    }),
+  );
   const [startDate, setStartDate] = useState(() => new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10));
   const [couponInput, setCouponInput] = useState('');
   const [selectedPromoCode, setSelectedPromoCode] = useState('');
@@ -258,11 +284,38 @@ export function TourDetailsView({
   const [consultErr, setConsultErr] = useState('');
 
   useEffect(() => {
+    if (firebaseUser) {
+      void fetchUserTravelers(firebaseUser.uid).then(setSavedTravelers).catch(() => {});
+    }
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    setPassengers((prev) => resizePassengerList(prev, travelers, travelers));
+  }, [travelers]);
+
+  useEffect(() => {
     if (!cName && userProfile?.displayName) setCName(userProfile.displayName);
     if (!cEmail && (userProfile?.email || firebaseUser?.email)) {
       setCEmail(userProfile?.email || firebaseUser?.email || '');
     }
     if (!cPhone && userProfile?.phone) setCPhone(userProfile.phone);
+    setPassengers((prev) => {
+      if (prev.length === 0) return prev;
+      const p0 = prev[0];
+      if (p0.firstName && p0.passportNumber) return prev;
+      const next0: BookingPassenger = {
+        ...p0,
+        firstName: p0.firstName || userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '',
+        lastName: p0.lastName || userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '',
+        dob: p0.dob || userProfile?.dob || '',
+        gender: p0.gender || userProfile?.gender || 'Male',
+        nationality: p0.nationality || userProfile?.nationality || 'Bangladesh',
+        passportNumber: p0.passportNumber || userProfile?.passportNumber || '',
+        passportExpiry: p0.passportExpiry || userProfile?.passportExpiry || '',
+        passportCountry: p0.passportCountry || userProfile?.passportCountry || 'Bangladesh',
+      };
+      return [next0, ...prev.slice(1)];
+    });
   }, [userProfile, firebaseUser, cName, cEmail, cPhone]);
 
   const activePromo: Promotion | null = useMemo(
@@ -311,7 +364,17 @@ export function TourDetailsView({
     .filter(Boolean);
 
   const handleBookTour = () => {
-    const resolvedName = (cName || userProfile?.displayName || '').trim();
+    const manifestErr = validatePassengerManifest(passengers, {
+      requireDob: true,
+      requirePassport: false,
+      travelDate: startDate,
+    });
+    if (manifestErr) {
+      setBookError(manifestErr);
+      return;
+    }
+    const lead = passengers[0];
+    const resolvedName = `${lead.title} ${lead.firstName} ${lead.lastName}`.trim();
     const resolvedEmail = (cEmail || userProfile?.email || firebaseUser?.email || '').trim();
     const check = validateBookingInput({
       customerName: resolvedName,
@@ -324,6 +387,7 @@ export function TourDetailsView({
       return;
     }
     setBookError('');
+    const docSummary = lead.passportNumber ? ` · Passport: ${lead.passportNumber}` : '';
     onProceedToPayment({
       bookingRef: generateBookingRef(),
       userId: firebaseUser?.uid || 'guest',
@@ -337,6 +401,7 @@ export function TourDetailsView({
       destination: tour.destination,
       checkInDate: startDate,
       travelersCount: travelers,
+      passengers,
       baseAmount: pricing.baseAmount,
       markupAmount: pricing.markupAmount,
       taxAmount: pricing.taxAmount,
@@ -347,7 +412,7 @@ export function TourDetailsView({
       promoCode: activePromo?.code || '',
       status: 'pending',
       paymentStatus: 'unpaid',
-      notes: `Package Code: ${tour.code}`,
+      notes: `Package Code: ${tour.code}${docSummary}${cMsg.trim() ? ` · ${cMsg.trim()}` : ''}`.slice(0, 490),
     });
   };
 
@@ -463,17 +528,17 @@ export function TourDetailsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Lead Traveler Name</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
                   <input
                     type="text"
-                    value={cName}
-                    onChange={(e) => setCName(e.target.value)}
-                    placeholder="Full name"
+                    value={cPhone}
+                    onChange={(e) => setCPhone(e.target.value)}
+                    placeholder="+880 1XXX-XXXXXX"
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email *</label>
                   <input
                     type="email"
                     value={cEmail}
@@ -483,6 +548,16 @@ export function TourDetailsView({
                   />
                 </div>
               </div>
+              <PassengerManifestForm
+                passengers={passengers}
+                onChange={setPassengers}
+                savedTravelers={savedTravelers}
+                travelDate={startDate}
+                requireDob
+                requirePassport={false}
+                showFlightPreferences={false}
+                compact
+              />
               {bookError && (
                 <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">
                   {bookError}

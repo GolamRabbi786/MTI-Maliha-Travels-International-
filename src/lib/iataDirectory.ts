@@ -966,6 +966,139 @@ export function findAirlineByCode(code: string): IataAirline | undefined {
   );
 }
 
+const GENERIC_CARRIER_CODES = new Set([
+  'MT',
+  'MTI',
+  'GL',
+  'FL',
+  'EC',
+  'BU',
+  'NA',
+  'UN',
+  'XX',
+  'YY',
+  'NONE',
+  'TEST',
+]);
+
+const AIRLINE_NAME_ALIASES: Array<[string, string]> = [
+  ['biman bangladesh', 'BG'],
+  ['biman', 'BG'],
+  ['us-bangla', 'BS'],
+  ['us bangla', 'BS'],
+  ['air astra', '2A'],
+  ['novoair', 'VQ'],
+  ['novo air', 'VQ'],
+  ['emirates', 'EK'],
+  ['qatar airways', 'QR'],
+  ['qatar', 'QR'],
+  ['etihad', 'EY'],
+  ['saudia', 'SV'],
+  ['saudi arabian', 'SV'],
+  ['singapore airlines', 'SQ'],
+  ['turkish airlines', 'TK'],
+  ['malaysia airlines', 'MH'],
+  ['batik air', 'OD'],
+  ['malindo', 'OD'],
+  ['thai airways', 'TG'],
+  ['thai lion', 'SL'],
+  ['thai airasia', 'FD'],
+  ['airasia x', 'D7'],
+  ['airasia', 'AK'],
+  ['flydubai', 'FZ'],
+  ['fly dubai', 'FZ'],
+  ['air arabia abu dhabi', '3L'],
+  ['air arabia', 'G9'],
+  ['gulf air', 'GF'],
+  ['kuwait airways', 'KU'],
+  ['jazeera airways', 'J9'],
+  ['oman air', 'WY'],
+  ['salamair', 'OV'],
+  ['salam air', 'OV'],
+  ['air india express', 'IX'],
+  ['air india', 'AI'],
+  ['indigo', '6E'],
+  ['vistara', 'UK'],
+  ['spicejet', 'SG'],
+  ['srilankan', 'UL'],
+  ['drukair', 'KB'],
+  ['druk air', 'KB'],
+  ['himalaya airlines', 'H9'],
+  ['china southern', 'CZ'],
+  ['china eastern', 'MU'],
+  ['cathay pacific', 'CX'],
+  ['british airways', 'BA'],
+  ['lufthansa', 'LH'],
+  ['air france', 'AF'],
+  ['klm', 'KL'],
+  ['ethiopian', 'ET'],
+  ['egyptair', 'MS'],
+  ['flynas', 'XY'],
+  ['flyadeal', 'F3'],
+  ['scoot', 'TR'],
+  ['korean air', 'KE'],
+  ['asiana', 'OZ'],
+  ['japan airlines', 'JL'],
+  ['ana', 'NH'],
+  ['qantas', 'QF'],
+  ['united airlines', 'UA'],
+  ['american airlines', 'AA'],
+  ['delta air', 'DL'],
+  ['air canada', 'AC'],
+];
+
+const SORTED_IATA_AIRLINES_BY_NAME = [...IATA_AIRLINES].sort((a, b) => b.name.length - a.name.length);
+
+export function resolveAirlineCodeForBooking(params: {
+  airlineCode?: string;
+  airlineName?: string;
+  flightNumber?: string;
+  title?: string;
+  subtitle?: string;
+  provider?: string;
+}): string {
+  const rawCode = (params.airlineCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (rawCode && !GENERIC_CARRIER_CODES.has(rawCode)) {
+    const matched = findAirlineByCode(rawCode);
+    if (matched) return matched.code.replace(/\*+$/, '');
+  }
+
+  // Extract flight-number prefix e.g. "EK-585", "2A 451", "6E1852", "BS-141"
+  const flightSources = [params.flightNumber, params.subtitle, params.title]
+    .filter(Boolean)
+    .join(' ');
+  const prefixMatches = flightSources.matchAll(/\b([A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])[-\s]?\d{2,4}\b/gi);
+  for (const m of prefixMatches) {
+    const cand = (m[1] || '').toUpperCase();
+    if (!cand || GENERIC_CARRIER_CODES.has(cand)) continue;
+    const matched = findAirlineByCode(cand);
+    if (matched) return matched.code.replace(/\*+$/, '');
+  }
+
+  // Check explicit airline name, title, subtitle, and provider against curated aliases + all 386 IATA airlines
+  const haystacks = [params.airlineName, params.title, params.subtitle, params.provider]
+    .filter(Boolean)
+    .map((s) => String(s).toLowerCase());
+
+  for (const hay of haystacks) {
+    for (const [alias, code] of AIRLINE_NAME_ALIASES) {
+      if (hay.includes(alias)) return code;
+    }
+    for (const airline of SORTED_IATA_AIRLINES_BY_NAME) {
+      const cleanName = airline.name.toLowerCase();
+      if (cleanName.length >= 4 && hay.includes(cleanName)) {
+        return airline.code.replace(/\*+$/, '');
+      }
+    }
+  }
+
+  if (rawCode && /^[A-Z0-9]{2}$/.test(rawCode) && !GENERIC_CARRIER_CODES.has(rawCode)) {
+    return rawCode;
+  }
+
+  return 'MT';
+}
+
 export function findAirportByCode(code: string): IataAirportEntry | undefined {
   const target = (code || '').trim().toUpperCase();
   if (!target) return undefined;
@@ -1070,3 +1203,388 @@ export function searchHotelDestinations(query: string, limit = 40): HotelDestina
     .sort((a, b) => b.score - a.score || a.dest.city.localeCompare(b.dest.city));
   return scored.slice(0, limit).map((e) => e.dest);
 }
+
+export interface AirportTerminalResolution {
+  terminal: string;
+  road: string;
+  label: string;
+}
+
+const AIRPORT_ROAD_DIRECTORY: Record<string, string> = {
+  DAC: 'Airport Rd, Kurmitola, Dhaka',
+  CXB: "Airport Rd, Kolatoli Link, Cox's Bazar",
+  CGP: 'Patenga Airport Rd, Chattogram',
+  ZYL: 'Airport Rd, Salutikor, Sylhet',
+  SPD: 'Saidpur Airport Rd, Nilphamari',
+  JSR: 'Jashore Airport Approach Rd',
+  BZL: 'Airport Rd, Rahmatpur, Barishal',
+  RJH: 'Airport Rd, Nowhata, Rajshahi',
+  DXB: 'Airport Rd (Sheikh Rashid Rd), Dubai',
+  SHJ: 'Airport Rd, Sharjah',
+  AUH: 'Abu Dhabi Int\'l Airport Rd, Al Matar',
+  DOH: 'F-Ring Airport Rd, Doha',
+  JED: 'King Abdulaziz Airport Rd, Jeddah',
+  RUH: 'Airport Rd, King Khalid Int\'l, Riyadh',
+  DMM: 'King Fahd Int\'l Airport Rd, Dammam',
+  MED: 'Airport Rd, Prince Mohammad Bin Abdulaziz, Madinah',
+  MCT: 'Sultan Qaboos St / Airport Rd, Muscat',
+  KWI: 'Airport Rd 55, Farwaniya, Kuwait',
+  BAH: 'Airport Ave, Muharraq, Bahrain',
+  SIN: 'Airport Blvd, Changi, Singapore',
+  KUL: 'KLIA Expressway, Sepang, Kuala Lumpur',
+  BKK: 'Suvarnabhumi 2 Rd, Bangkok',
+  DMK: 'Vibhavadi Rangsit Rd, Don Mueang, Bangkok',
+  CCU: 'Jessore Rd / Airport Gate 1, Kolkata',
+  DEL: 'IGI Airport Approach Rd, New Delhi',
+  BOM: 'Sahar Elevated Access Rd, Mumbai',
+  MAA: 'GST Rd, Meenambakkam, Chennai',
+  BLR: 'Kempegowda Int\'l Airport Rd, Bengaluru',
+  HYD: 'RGIA Approach Rd, Shamshabad, Hyderabad',
+  CMB: 'Canada Friendship Rd, Katunayake, Colombo',
+  KTM: 'Ring Rd, Gaucharan, Kathmandu',
+  MLE: 'Hulhule Island Causeway, Male',
+  IST: 'Istanbul Airport Terminal Ave, Arnavutkoy',
+  SAW: 'Sabiha Gokcen Airport Rd, Pendik, Istanbul',
+  LHR: 'M4 Spur / Perimeter Rd, Heathrow, London',
+  LGW: 'M23 Spur, Horley, London Gatwick',
+  CDG: 'Autoroute A1 / Roissy Terminal Rd, Paris',
+  FRA: 'B43 / Hugo-Eckener-Ring, Frankfurt',
+  AMS: 'A4 / Schipholweg, Amsterdam',
+  FCO: 'A91 / Via dell\'Aeroporto di Fiumicino, Rome',
+  ZRH: 'Flughafenstrasse, Zurich',
+  JFK: 'Van Wyck Expy (I-678), JFK, New York',
+  EWR: 'US-1/9 / Brewster Rd, Newark',
+  YYZ: 'Hwy 409 / Airport Rd, Toronto',
+  HKG: 'Sky Plaza Rd, Chek Lap Kok, Hong Kong',
+  CAN: 'Airport Ave, Baiyun, Guangzhou',
+  PVG: 'Yingbin Expy, Pudong, Shanghai',
+  PEK: 'Capital Airport Expy, Beijing',
+  NRT: 'New Tokyo Int\'l Airport Expy, Narita',
+  HND: 'Haneda Airport Ring Rd, Tokyo',
+  ICN: 'Incheon Airport Expy, Incheon, Seoul',
+  SYD: 'Airport Dr, Mascot, Sydney',
+  MEL: 'Tullamarine Fwy, Melbourne',
+};
+
+function normalizeRawTerminalLabel(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  if (/terminal|concourse|gate|hall|pier/i.test(clean)) return clean;
+  return `Terminal ${clean}`;
+}
+
+export function resolveAirportTerminalAndRoad(params: {
+  airportCode: string;
+  airlineCode?: string;
+  isDomestic?: boolean;
+  liveTerminal?: string;
+  liveGate?: string;
+  isTransitStop?: boolean;
+}): AirportTerminalResolution {
+  const code = (params.airportCode || '').trim().toUpperCase();
+  const carrier = (params.airlineCode || '').trim().toUpperCase();
+  const liveClean = params.liveTerminal ? normalizeRawTerminalLabel(params.liveTerminal) : '';
+  const liveGate = params.liveGate?.trim();
+
+  let terminal = liveClean;
+  if (!terminal) {
+    if (code === 'DAC') {
+      if (params.isDomestic) {
+        terminal = 'Domestic Terminal';
+      } else if (['EK', 'QR', 'SQ', 'TK', 'BA', 'EY', 'SV', 'MH', 'TG'].includes(carrier)) {
+        terminal = 'Terminal 1 (Int\'l)';
+      } else {
+        terminal = 'Terminal 2 (Int\'l)';
+      }
+    } else if (['CXB', 'CGP', 'ZYL', 'SPD', 'JSR', 'BZL', 'RJH'].includes(code)) {
+      terminal = params.isDomestic ? 'Domestic Terminal' : 'Main Passenger Terminal';
+    } else if (code === 'DXB') {
+      terminal = ['EK', 'FZ'].includes(carrier)
+        ? 'Terminal 3 (Concourse A-C)'
+        : ['G9', '6E', 'SG', 'PK'].includes(carrier)
+          ? 'Terminal 2'
+          : 'Terminal 1 (Concourse D)';
+    } else if (code === 'SIN') {
+      terminal = carrier === 'SQ' ? 'Terminal 3' : ['BG', 'BS', 'MH', 'TG'].includes(carrier) ? 'Terminal 2' : 'Terminal 1';
+    } else if (code === 'KUL') {
+      terminal = ['AK', 'OD', 'FD', 'Z2', 'D7'].includes(carrier) ? 'Terminal 2 (KLIA2)' : 'Terminal 1 (KLIA)';
+    } else if (code === 'DOH') {
+      terminal = params.isTransitStop ? 'Main Terminal (Transfer Concourse)' : 'Main Terminal';
+    } else if (code === 'AUH') {
+      terminal = 'Terminal A';
+    } else if (code === 'JED') {
+      terminal = ['SV', 'BG', 'QR', 'EK', 'EY', 'TK'].includes(carrier) ? 'Terminal 1' : 'North Terminal';
+    } else if (code === 'RUH') {
+      terminal = ['SV', 'XY'].includes(carrier) ? 'Terminal 3' : 'Terminal 1';
+    } else if (code === 'KWI') {
+      terminal = carrier === 'J9' ? 'Terminal 5' : carrier === 'KU' ? 'Terminal 4' : 'Terminal 1';
+    } else if (code === 'LHR') {
+      terminal = carrier === 'BA' ? 'Terminal 5' : ['BG', 'EK', 'QR', 'MH'].includes(carrier) ? 'Terminal 4' : ['SQ', 'AI', 'TK', 'LH', 'UA', 'AC'].includes(carrier) ? 'Terminal 2' : 'Terminal 3';
+    } else if (code === 'JFK') {
+      terminal = ['EK', 'SQ', 'KL', 'AF', 'KE'].includes(carrier) ? 'Terminal 4' : ['QR', 'BA', 'AA', 'CX', 'JL'].includes(carrier) ? 'Terminal 8' : 'Terminal 1';
+    } else if (code === 'BOM' || code === 'CCU') {
+      terminal = params.isDomestic ? 'Terminal 1 (Dom)' : 'Terminal 2 (Int\'l)';
+    } else if (code === 'DEL') {
+      terminal = 'Terminal 3 (Int\'l)';
+    } else if (code === 'IST') {
+      terminal = 'Main Int\'l Terminal';
+    } else if (code === 'BKK' || code === 'BAH' || code === 'MCT' || code === 'SHJ' || code === 'DMM' || code === 'MED') {
+      terminal = 'Main Terminal';
+    } else if (code === 'CMB' || code === 'FRA' || code === 'NRT' || code === 'ICN' || code === 'HKG' || code === 'CAN') {
+      terminal = 'Terminal 1';
+    } else {
+      terminal = params.isTransitStop ? 'Transit Terminal' : 'Main Terminal';
+    }
+  }
+
+  if (liveGate && !terminal.toLowerCase().includes('gate')) {
+    terminal = `${terminal} (Gate ${liveGate})`;
+  }
+
+  const airportMeta = findAirportByCode(code);
+  const road =
+    AIRPORT_ROAD_DIRECTORY[code] ||
+    (airportMeta?.city ? `${airportMeta.city} Airport Approach Rd` : `${code} Airport Approach Rd`);
+
+  return {
+    terminal,
+    road,
+    label: `${terminal} · ${road}`,
+  };
+}
+
+const AIRPORT_COORDINATES: Record<string, [number, number]> = {
+  // Bangladesh
+  DAC: [23.8433, 90.3978],
+  CGP: [22.2496, 91.8133],
+  CXB: [21.4522, 91.9639],
+  ZYL: [24.9632, 91.8668],
+  JSR: [23.1838, 89.1608],
+  RJH: [24.4372, 88.6165],
+  SPD: [25.7592, 88.9089],
+  BZL: [22.8010, 90.3012],
+  // Middle East
+  DXB: [25.2532, 55.3657],
+  AUH: [24.4330, 54.6511],
+  SHJ: [25.3286, 55.5172],
+  DOH: [25.2731, 51.6081],
+  JED: [21.6796, 39.1565],
+  RUH: [24.9576, 46.6988],
+  DMM: [26.4712, 49.7979],
+  MED: [24.5534, 39.7051],
+  MCT: [23.5933, 58.2844],
+  SLL: [17.0387, 54.0913],
+  KWI: [29.2266, 47.9689],
+  BAH: [26.2708, 50.6336],
+  AMM: [31.7226, 35.9932],
+  BEY: [33.8209, 35.4884],
+  IKA: [35.4161, 51.1522],
+  BGW: [33.2625, 44.2346],
+  TLV: [32.0114, 34.8867],
+  DAM: [33.4115, 36.5156],
+  // South Asia
+  CCU: [22.6547, 88.4467],
+  DEL: [28.5562, 77.1000],
+  BOM: [19.0896, 72.8656],
+  MAA: [12.9941, 80.1709],
+  BLR: [13.1986, 77.7066],
+  HYD: [17.2403, 78.4294],
+  CMB: [7.1808, 79.8841],
+  MLE: [4.1918, 73.5291],
+  KTM: [27.6966, 85.3591],
+  KHI: [24.9065, 67.1608],
+  LHE: [31.5216, 74.4036],
+  ISB: [33.5490, 72.8256],
+  PBH: [27.4032, 89.4246],
+  KBL: [34.5659, 69.2123],
+  // Asia Pacific
+  SIN: [1.3644, 103.9915],
+  KUL: [2.7456, 101.7099],
+  PEN: [5.2971, 100.2769],
+  BKK: [13.6900, 100.7501],
+  DMK: [13.9126, 100.6067],
+  HKT: [8.1132, 98.3169],
+  CAN: [23.3924, 113.2988],
+  PEK: [40.0799, 116.6031],
+  PKX: [39.5098, 116.4105],
+  PVG: [31.1443, 121.8083],
+  KMG: [25.1019, 102.9292],
+  TFU: [30.3125, 104.4413],
+  SZX: [22.6393, 113.8107],
+  HKG: [22.3080, 113.9185],
+  MFM: [22.1496, 113.5915],
+  NRT: [35.7720, 140.3929],
+  HND: [35.5494, 139.7798],
+  KIX: [34.4347, 135.2442],
+  ICN: [37.4602, 126.4407],
+  GMP: [37.5583, 126.7906],
+  TPE: [25.0797, 121.2342],
+  SGN: [10.8188, 106.6519],
+  HAN: [21.2212, 105.8072],
+  MNL: [14.5086, 121.0194],
+  CEB: [10.3075, 123.9794],
+  CGK: [-6.1256, 106.6558],
+  DPS: [-8.7482, 115.1672],
+  BWN: [4.9442, 114.9283],
+  PNH: [11.5466, 104.8441],
+  VTE: [17.9883, 102.5633],
+  RGN: [16.9073, 96.1332],
+  ALA: [43.3521, 77.0405],
+  NQZ: [51.0222, 71.4669],
+  TAS: [41.2579, 69.2812],
+  GYD: [40.4675, 50.0467],
+  SYD: [-33.9399, 151.1753],
+  MEL: [-37.6690, 144.8410],
+  BNE: [-27.3942, 153.1218],
+  AKL: [-37.0082, 174.7850],
+  // Europe
+  LHR: [51.4700, -0.4543],
+  LGW: [51.1537, -0.1821],
+  MAN: [53.3588, -2.2727],
+  IST: [41.2753, 28.7519],
+  SAW: [40.8986, 29.3092],
+  AYT: [36.8987, 30.8005],
+  CDG: [49.0097, 2.5479],
+  FRA: [50.0379, 8.5622],
+  MUC: [48.3537, 11.7750],
+  AMS: [52.3105, 4.7683],
+  FCO: [41.8003, 12.2389],
+  MXP: [45.6301, 8.7255],
+  MAD: [40.4983, -3.5676],
+  BCN: [41.2974, 2.0833],
+  ZRH: [47.4647, 8.5492],
+  GVA: [46.2381, 6.1089],
+  VIE: [48.1103, 16.5697],
+  BRU: [50.9014, 4.4844],
+  LIS: [38.7742, -9.1342],
+  DUB: [53.4264, -6.2499],
+  HEL: [60.3172, 24.9633],
+  ARN: [59.6498, 17.9238],
+  CPH: [55.6180, 12.6508],
+  OSL: [60.1976, 11.1004],
+  WAW: [52.1657, 20.9671],
+  ATH: [37.9364, 23.9445],
+  PRG: [50.1008, 14.2600],
+  BUD: [47.4369, 19.2556],
+  OTP: [44.5711, 26.0850],
+  SVO: [55.9726, 37.4146],
+  // Americas
+  JFK: [40.6413, -73.7781],
+  EWR: [40.6895, -74.1745],
+  IAD: [38.9531, -77.4565],
+  ORD: [41.9742, -87.9073],
+  LAX: [33.9416, -118.4085],
+  SFO: [37.6213, -122.3790],
+  MIA: [25.7959, -80.2870],
+  DFW: [32.8998, -97.0403],
+  ATL: [33.6407, -84.4277],
+  BOS: [42.3656, -71.0096],
+  YYZ: [43.6777, -79.6248],
+  YVR: [49.1967, -123.1815],
+  YUL: [45.4706, -73.7408],
+  MEX: [19.4363, -99.0721],
+  GRU: [-23.4356, -46.4731],
+  EZE: [-34.8222, -58.5358],
+  SCL: [-33.3930, -70.7858],
+  BOG: [4.7016, -74.1469],
+  LIM: [-12.0219, -77.1143],
+  PTY: [9.0714, -79.3835],
+  // Africa
+  CAI: [30.1219, 31.4056],
+  ADD: [8.9779, 38.7993],
+  NBO: [-1.3192, 36.9278],
+  JNB: [-26.1367, 28.2411],
+  CMN: [33.3675, -7.5899],
+  ALG: [36.6910, 3.2154],
+  ACC: [5.6052, -0.1668],
+  LOS: [6.5774, 3.3212],
+  DAR: [-6.8781, 39.2026],
+  TUN: [36.8510, 10.2272],
+};
+
+export function calculateGreatCircleDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.max(1, Math.round(R * c));
+}
+
+export function resolveFlightSegmentDistance(params: {
+  origin: string;
+  destination: string;
+  durationMinutes?: number;
+  liveDistanceKm?: number;
+  liveDistanceMiles?: number;
+  originCoords?: { lat: number; lon: number };
+  destCoords?: { lat: number; lon: number };
+}): { distanceKm: number; distanceMiles: number } {
+  const kmRaw = Number(params.liveDistanceKm);
+  if (Number.isFinite(kmRaw) && kmRaw > 0) {
+    const distanceKm = Math.round(kmRaw);
+    return { distanceKm, distanceMiles: Math.max(1, Math.round(distanceKm * 0.621371)) };
+  }
+
+  const miRaw = Number(params.liveDistanceMiles);
+  if (Number.isFinite(miRaw) && miRaw > 0) {
+    const distanceMiles = Math.round(miRaw);
+    return { distanceKm: Math.max(1, Math.round(distanceMiles * 1.60934)), distanceMiles };
+  }
+
+  if (
+    params.originCoords &&
+    params.destCoords &&
+    Number.isFinite(params.originCoords.lat) &&
+    Number.isFinite(params.originCoords.lon) &&
+    Number.isFinite(params.destCoords.lat) &&
+    Number.isFinite(params.destCoords.lon)
+  ) {
+    const distanceKm = calculateGreatCircleDistanceKm(
+      params.originCoords.lat,
+      params.originCoords.lon,
+      params.destCoords.lat,
+      params.destCoords.lon,
+    );
+    return { distanceKm, distanceMiles: Math.max(1, Math.round(distanceKm * 0.621371)) };
+  }
+
+  const orig = (params.origin || '').trim().toUpperCase();
+  const dest = (params.destination || '').trim().toUpperCase();
+  const origPos = AIRPORT_COORDINATES[orig];
+  const destPos = AIRPORT_COORDINATES[dest];
+
+  if (origPos && destPos && orig !== dest) {
+    const distanceKm = calculateGreatCircleDistanceKm(origPos[0], origPos[1], destPos[0], destPos[1]);
+    return { distanceKm, distanceMiles: Math.max(1, Math.round(distanceKm * 0.621371)) };
+  }
+
+  if (orig && orig === dest) {
+    return { distanceKm: 0, distanceMiles: 0 };
+  }
+
+  const mins = Math.max(25, Number(params.durationMinutes) || 120);
+  const estimatedKm = Math.max(90, Math.round(Math.max(15, mins - 18) * 12.2));
+  return {
+    distanceKm: estimatedKm,
+    distanceMiles: Math.max(55, Math.round(estimatedKm * 0.621371)),
+  };
+}
+
+export function formatFlightDistance(distanceKm?: number, compact = false): string {
+  const km = Math.round(Number(distanceKm) || 0);
+  if (km <= 0) return '';
+  const miles = Math.max(1, Math.round(km * 0.621371));
+  return compact
+    ? `${km.toLocaleString('en-US')} km`
+    : `${km.toLocaleString('en-US')} km (${miles.toLocaleString('en-US')} mi)`;
+}
+

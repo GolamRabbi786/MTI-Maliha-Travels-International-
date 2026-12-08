@@ -16,9 +16,65 @@ import type {
   TravelPackage,
   VisaCountry,
 } from './types.ts';
-import { IATA_AIRPORTS } from './iataDirectory.ts';
+import {
+  IATA_AIRPORTS,
+  resolveAirportTerminalAndRoad,
+  resolveFlightSegmentDistance,
+} from './iataDirectory.ts';
+
+function extractNumCoord(obj: Record<string, unknown>, keys: string[]): number | undefined {
+  for (const k of keys) {
+    const n = Number(obj[k]);
+    if (Number.isFinite(n) && Math.abs(n) <= 180 && n !== 0) return n;
+  }
+  return undefined;
+}
+
+function summarizeFlightSegmentDistances(
+  segments: FlightSegment[],
+  fallbackOrigin: string,
+  fallbackDestination: string,
+  fallbackDurationMinutes: number,
+  liveSliceObj?: Record<string, unknown>,
+): { distanceKm: number; distanceMiles: number } {
+  const segSumKm = segments.reduce((sum, s) => sum + (Number(s.distanceKm) || 0), 0);
+  if (segSumKm > 0) {
+    const distanceKm = Math.round(segSumKm);
+    return {
+      distanceKm,
+      distanceMiles: Math.max(1, Math.round(distanceKm * 0.621371)),
+    };
+  }
+  const liveKm = Number(
+    liveSliceObj?.distanceKm ?? liveSliceObj?.distanceInKm ?? liveSliceObj?.distance ?? 0,
+  );
+  const liveMiles = Number(
+    liveSliceObj?.distanceInMiles ?? liveSliceObj?.distanceMiles ?? liveSliceObj?.miles ?? 0,
+  );
+  return resolveFlightSegmentDistance({
+    origin: fallbackOrigin,
+    destination: fallbackDestination,
+    durationMinutes: fallbackDurationMinutes,
+    liveDistanceKm: liveKm > 0 ? liveKm : undefined,
+    liveDistanceMiles: liveMiles > 0 ? liveMiles : undefined,
+  });
+}
 
 export const MAJOR_AIRPORTS: AirportLocation[] = IATA_AIRPORTS;
+
+const BD_DOMESTIC_CODES = new Set(['DAC', 'CXB', 'CGP', 'ZYL', 'SPD', 'JSR', 'BZL', 'RJH']);
+
+function buildRouteTerminalCorridor(segments: FlightSegment[]): string {
+  if (!segments || segments.length === 0) return '';
+  const stops: string[] = [];
+  segments.forEach((seg, idx) => {
+    if (idx === 0) {
+      stops.push(`${seg.origin}${seg.originTerminal ? ` (${seg.originTerminal})` : ''}`);
+    }
+    stops.push(`${seg.destination}${seg.destinationTerminal ? ` (${seg.destinationTerminal})` : ''}`);
+  });
+  return stops.join(' -> ');
+}
 
 export function formatDurationMinutes(minutes: number): string {
   const safe = Math.max(15, Math.round(minutes || 0));
@@ -669,11 +725,45 @@ function parsePricelineSliceSegments(
     const destCode = String(arrAirportObj.code ?? (idx === rawSegments.length - 1 ? fallbackDest : 'DOH')).toUpperCase();
     const origMeta = MAJOR_AIRPORTS.find((a) => a.code === origCode);
     const destMeta = MAJOR_AIRPORTS.find((a) => a.code === destCode);
+    const segDomestic = BD_DOMESTIC_CODES.has(origCode) && BD_DOMESTIC_CODES.has(destCode);
+    const depTermMeta = resolveAirportTerminalAndRoad({
+      airportCode: origCode,
+      airlineCode: segCode,
+      isDomestic: segDomestic,
+      liveTerminal: depInfo.terminal ? String(depInfo.terminal) : depInfo.terminalName ? String(depInfo.terminalName) : undefined,
+      liveGate: depInfo.gate ? String(depInfo.gate) : undefined,
+      isTransitStop: idx > 0,
+    });
+    const arrTermMeta = resolveAirportTerminalAndRoad({
+      airportCode: destCode,
+      airlineCode: segCode,
+      isDomestic: segDomestic,
+      liveTerminal: arrInfo.terminal ? String(arrInfo.terminal) : arrInfo.terminalName ? String(arrInfo.terminalName) : undefined,
+      liveGate: arrInfo.gate ? String(arrInfo.gate) : undefined,
+      isTransitStop: idx < rawSegments.length - 1,
+    });
 
     const depTime = String(depInfo.time ?? seg.departureDateTime ?? `${fallbackDate} ${String(8 + idx * 4).padStart(2, '0')}:30`);
     const arrTime = String(arrInfo.time ?? seg.arrivalDateTime ?? `${fallbackDate} ${String(11 + idx * 4).padStart(2, '0')}:45`);
     const segDuration = Number(seg.durationInMinutes ?? Math.max(45, Math.round(totalSliceDuration / rawSegments.length)));
+    const safeSegDuration = Number.isFinite(segDuration) && segDuration > 0 ? segDuration : 120;
     const segSeats = Number(seg.seatCount ?? seg.availableSeats ?? seg.seatsRemaining ?? seatsLeft);
+
+    const depLat = extractNumCoord(depAirportObj, ['latitude', 'lat']);
+    const depLon = extractNumCoord(depAirportObj, ['longitude', 'lon', 'lng']);
+    const arrLat = extractNumCoord(arrAirportObj, ['latitude', 'lat']);
+    const arrLon = extractNumCoord(arrAirportObj, ['longitude', 'lon', 'lng']);
+    const liveSegKm = Number(seg.distanceKm ?? seg.distanceInKm ?? seg.distance ?? 0);
+    const liveSegMiles = Number(seg.distanceInMiles ?? seg.distanceMiles ?? seg.miles ?? 0);
+    const segDist = resolveFlightSegmentDistance({
+      origin: origCode,
+      destination: destCode,
+      durationMinutes: safeSegDuration,
+      liveDistanceKm: liveSegKm > 0 ? liveSegKm : undefined,
+      liveDistanceMiles: liveSegMiles > 0 ? liveSegMiles : undefined,
+      originCoords: depLat !== undefined && depLon !== undefined ? { lat: depLat, lon: depLon } : undefined,
+      destCoords: arrLat !== undefined && arrLon !== undefined ? { lat: arrLat, lon: arrLon } : undefined,
+    });
 
     return {
       flightNumber: segFlightNum,
@@ -685,14 +775,18 @@ function parsePricelineSliceSegments(
       origin: origCode,
       originCity: String(depAirportObj.city ?? origMeta?.city ?? origCode),
       originAirport: String(depAirportObj.name ?? origMeta?.name ?? `${origCode} International Airport`),
-      originTerminal: depInfo.terminal ? `Terminal ${String(depInfo.terminal)}` : undefined,
+      originTerminal: depTermMeta.terminal,
+      originTerminalRoad: depTermMeta.road,
       destination: destCode,
       destinationCity: String(arrAirportObj.city ?? destMeta?.city ?? destCode),
       destinationAirport: String(arrAirportObj.name ?? destMeta?.name ?? `${destCode} International Airport`),
-      destinationTerminal: arrInfo.terminal ? `Terminal ${String(arrInfo.terminal)}` : undefined,
+      destinationTerminal: arrTermMeta.terminal,
+      destinationTerminalRoad: arrTermMeta.road,
       departureTime: depTime,
       arrivalTime: arrTime,
-      durationMinutes: Number.isFinite(segDuration) && segDuration > 0 ? segDuration : 120,
+      durationMinutes: safeSegDuration,
+      distanceKm: segDist.distanceKm,
+      distanceMiles: segDist.distanceMiles,
       baggageCarryOn: baggage.carryOn,
       baggageChecked: baggage.checked,
       seatsLeft: Number.isFinite(segSeats) && segSeats > 0 ? segSeats : seatsLeft,
@@ -857,33 +951,49 @@ export function normalizePricelineFlights(
       const rAirline = String(rCarrier.name ?? rCarrier.airlineName ?? airlineName);
       const rFlightNum = String(rFirst.flightNumber ?? deriveReturnFlightNumber(flightNum));
       const rDuration = Number(secondSlice.durationInMinutes ?? outDuration);
+      const retOriginCode = String(rDepAirport.code ?? outDest).toUpperCase();
+      const retDestCode = String(rArrAirport.code ?? outOrigin).toUpperCase();
       const rParsedSegs = parsePricelineSliceSegments(
         retSegs,
         rAirline,
         rCode,
         rFlightNum,
-        String(rDepAirport.code ?? outDest).toUpperCase(),
-        String(rArrAirport.code ?? outOrigin).toUpperCase(),
+        retOriginCode,
+        retDestCode,
         effectiveReturnDate,
         rDuration,
         params.cabinClass,
         baggageSummary,
         availableSeats,
       );
+      const rDist = summarizeFlightSegmentDistances(
+        rParsedSegs,
+        retOriginCode,
+        retDestCode,
+        rDuration,
+        secondSlice,
+      );
       returnLeg = {
         airline: rAirline,
         airlineCode: rCode,
         flightNumber: rFlightNum,
         aircraft: String(rFirst.equipmentName ?? aircraft),
-        origin: String(rDepAirport.code ?? outDest).toUpperCase(),
+        origin: retOriginCode,
         originCity: outDestCity,
         originAirport: outDestAirport,
-        destination: String(rArrAirport.code ?? outOrigin).toUpperCase(),
+        originTerminal: rParsedSegs[0]?.originTerminal,
+        originTerminalRoad: rParsedSegs[0]?.originTerminalRoad,
+        destination: retDestCode,
         destinationCity: outOriginCity,
         destinationAirport: outOriginAirport,
+        destinationTerminal: rParsedSegs[rParsedSegs.length - 1]?.destinationTerminal,
+        destinationTerminalRoad: rParsedSegs[rParsedSegs.length - 1]?.destinationTerminalRoad,
+        routeCorridor: buildRouteTerminalCorridor(rParsedSegs),
         departureTime: String(rDepInfo.time ?? rFirst.departureDateTime ?? `${effectiveReturnDate} 17:15`),
         arrivalTime: String(rArrInfo.time ?? rLast.arrivalDateTime ?? `${effectiveReturnDate} 22:40`),
         durationMinutes: rDuration,
+        distanceKm: rDist.distanceKm,
+        distanceMiles: rDist.distanceMiles,
         stops: Math.max(0, retSegs.length - 1),
         transitSummary: buildTransitSummaryText(rParsedSegs),
         segments: rParsedSegs,
@@ -892,6 +1002,13 @@ export function normalizePricelineFlights(
       const rDepClock = shiftClock(outDepTime, 3);
       const rArrClock = shiftClock(outArrTime, 3);
       const rFlightNum = deriveReturnFlightNumber(flightNum);
+      const rOrigTerm = resolveAirportTerminalAndRoad({ airportCode: outDest, airlineCode, isDomestic });
+      const rDestTerm = resolveAirportTerminalAndRoad({ airportCode: outOrigin, airlineCode, isDomestic });
+      const rDist = resolveFlightSegmentDistance({
+        origin: outDest,
+        destination: outOrigin,
+        durationMinutes: outDuration,
+      });
       const rSeg: FlightSegment = {
         flightNumber: rFlightNum,
         airline: airlineName,
@@ -902,12 +1019,18 @@ export function normalizePricelineFlights(
         origin: outDest,
         originCity: outDestCity,
         originAirport: outDestAirport,
+        originTerminal: rOrigTerm.terminal,
+        originTerminalRoad: rOrigTerm.road,
         destination: outOrigin,
         destinationCity: outOriginCity,
         destinationAirport: outOriginAirport,
+        destinationTerminal: rDestTerm.terminal,
+        destinationTerminalRoad: rDestTerm.road,
         departureTime: `${effectiveReturnDate} ${rDepClock}`,
         arrivalTime: `${effectiveReturnDate} ${rArrClock}`,
         durationMinutes: outDuration,
+        distanceKm: rDist.distanceKm,
+        distanceMiles: rDist.distanceMiles,
         baggageCarryOn: baggageSummary.carryOn,
         baggageChecked: baggageSummary.checked,
         seatsLeft: availableSeats,
@@ -920,12 +1043,19 @@ export function normalizePricelineFlights(
         origin: outDest,
         originCity: outDestCity,
         originAirport: outDestAirport,
+        originTerminal: rOrigTerm.terminal,
+        originTerminalRoad: rOrigTerm.road,
         destination: outOrigin,
         destinationCity: outOriginCity,
         destinationAirport: outOriginAirport,
+        destinationTerminal: rDestTerm.terminal,
+        destinationTerminalRoad: rDestTerm.road,
+        routeCorridor: buildRouteTerminalCorridor([rSeg]),
         departureTime: `${effectiveReturnDate} ${rDepClock}`,
         arrivalTime: `${effectiveReturnDate} ${rArrClock}`,
         durationMinutes: outDuration,
+        distanceKm: rDist.distanceKm,
+        distanceMiles: rDist.distanceMiles,
         stops: Math.max(0, rawSegments.length - 1),
         transitSummary: buildTransitSummaryText([rSeg]),
         segments: [rSeg],
@@ -1014,6 +1144,35 @@ export function normalizePricelineFlights(
       returnLeg.legFare = retLb?.legTotalPrice ?? Math.round(totalUsd * 0.48 * 100) / 100;
     }
 
+    const outFirstSeg = parsedOutSegments[0];
+    const outLastSeg = parsedOutSegments[parsedOutSegments.length - 1];
+    const topOriginTerm = outFirstSeg
+      ? { terminal: outFirstSeg.originTerminal, road: outFirstSeg.originTerminalRoad }
+      : resolveAirportTerminalAndRoad({
+          airportCode: outOrigin,
+          airlineCode,
+          isDomestic,
+          liveTerminal: depInfo.terminal ? String(depInfo.terminal) : undefined,
+          liveGate: depInfo.gate ? String(depInfo.gate) : undefined,
+        });
+    const topDestTerm = outLastSeg
+      ? { terminal: outLastSeg.destinationTerminal, road: outLastSeg.destinationTerminalRoad }
+      : resolveAirportTerminalAndRoad({
+          airportCode: outDest,
+          airlineCode,
+          isDomestic,
+          liveTerminal: arrInfo.terminal ? String(arrInfo.terminal) : undefined,
+          liveGate: arrInfo.gate ? String(arrInfo.gate) : undefined,
+        });
+
+    const outDist = summarizeFlightSegmentDistances(
+      parsedOutSegments,
+      outOrigin,
+      outDest,
+      outDuration,
+      firstSlice,
+    );
+
     normalized.push({
       id: String(item.id ?? `pl_${i}_${flightNum}`),
       flightScope: isDomestic ? 'domestic' : 'international',
@@ -1026,12 +1185,19 @@ export function normalizePricelineFlights(
       origin: outOrigin,
       originCity: outOriginCity,
       originAirport: outOriginAirport,
+      originTerminal: topOriginTerm.terminal,
+      originTerminalRoad: topOriginTerm.road,
       destination: outDest,
       destinationCity: outDestCity,
       destinationAirport: outDestAirport,
+      destinationTerminal: topDestTerm.terminal,
+      destinationTerminalRoad: topDestTerm.road,
+      routeCorridor: buildRouteTerminalCorridor(parsedOutSegments),
       departureTime: outDepTime,
       arrivalTime: outArrTime,
       durationMinutes: outDuration,
+      distanceKm: outDist.distanceKm,
+      distanceMiles: outDist.distanceMiles,
       stops: Math.max(0, rawSegments.length - 1),
       transitSummary: outTransitSummary,
       segments: parsedOutSegments,
@@ -1207,6 +1373,8 @@ function buildMultiHopSegments(params: {
   segments: FlightSegment[];
   arrivalTime: string;
   totalDuration: number;
+  totalDistanceKm: number;
+  totalDistanceMiles: number;
   transitSummary: string;
 } {
   const {
@@ -1236,6 +1404,7 @@ function buildMultiHopSegments(params: {
   let curDate = dateIso;
   let curClock = depClock;
   let totalDuration = 0;
+  let totalDistanceKm = 0;
   const segments: FlightSegment[] = [];
 
   for (let i = 0; i < segCount; i++) {
@@ -1247,8 +1416,28 @@ function buildMultiHopSegments(params: {
     const depDt = `${curDate} ${curClock}`;
     const arrRes = addMinutesToDateTime(curDate, curClock, flightMinutes);
     totalDuration += flightMinutes;
+    const segDist = resolveFlightSegmentDistance({
+      origin: segOrig,
+      destination: segDest,
+      durationMinutes: flightMinutes,
+    });
+    totalDistanceKm += segDist.distanceKm;
 
     const segFlightNum = i === 0 ? baseFlightNum : `${numPrefix}${numBase + i * 2}`;
+    const segDomestic = BD_DOMESTIC_CODES.has(segOrig) && BD_DOMESTIC_CODES.has(segDest);
+    const origTerm = resolveAirportTerminalAndRoad({
+      airportCode: segOrig,
+      airlineCode,
+      isDomestic: segDomestic,
+      isTransitStop: i > 0,
+    });
+    const destTerm = resolveAirportTerminalAndRoad({
+      airportCode: segDest,
+      airlineCode,
+      isDomestic: segDomestic,
+      isTransitStop: i < segCount - 1,
+    });
+
     const seg: FlightSegment = {
       flightNumber: segFlightNum,
       airline,
@@ -1259,14 +1448,18 @@ function buildMultiHopSegments(params: {
       origin: segOrig,
       originCity: origMeta?.city ?? segOrig,
       originAirport: origMeta?.name ?? `${segOrig} International Airport`,
-      originTerminal: i === 0 ? 'Terminal 1' : `Concourse ${String.fromCharCode(65 + i)}`,
+      originTerminal: origTerm.terminal,
+      originTerminalRoad: origTerm.road,
       destination: segDest,
       destinationCity: destMeta?.city ?? segDest,
       destinationAirport: destMeta?.name ?? `${segDest} International Airport`,
-      destinationTerminal: i === segCount - 1 ? 'Terminal 1' : 'Transit Terminal',
+      destinationTerminal: destTerm.terminal,
+      destinationTerminalRoad: destTerm.road,
       departureTime: depDt,
       arrivalTime: arrRes.dateTime,
       durationMinutes: flightMinutes,
+      distanceKm: segDist.distanceKm,
+      distanceMiles: segDist.distanceMiles,
       baggageCarryOn: baggage.carryOn,
       baggageChecked: baggage.checked,
       seatsLeft: Math.max(2, availableSeats - i),
@@ -1294,6 +1487,8 @@ function buildMultiHopSegments(params: {
     segments,
     arrivalTime: segments[segments.length - 1]?.arrivalTime ?? `${dateIso} ${depClock}`,
     totalDuration,
+    totalDistanceKm,
+    totalDistanceMiles: Math.max(1, Math.round(totalDistanceKm * 0.621371)),
     transitSummary: buildTransitSummaryText(segments),
   };
 }
@@ -1519,12 +1714,19 @@ export function buildFallbackFlights(params: {
       origin: o,
       originCity,
       originAirport,
+      originTerminal: outBuilt.segments[0]?.originTerminal,
+      originTerminalRoad: outBuilt.segments[0]?.originTerminalRoad,
       destination: d,
       destinationCity: destCity,
       destinationAirport: destAirport,
+      destinationTerminal: outBuilt.segments[outBuilt.segments.length - 1]?.destinationTerminal,
+      destinationTerminalRoad: outBuilt.segments[outBuilt.segments.length - 1]?.destinationTerminalRoad,
+      routeCorridor: buildRouteTerminalCorridor(outBuilt.segments),
       departureTime: `${params.departureDate} ${row.dep}`,
       arrivalTime: outBuilt.arrivalTime,
       durationMinutes: outBuilt.totalDuration,
+      distanceKm: outBuilt.totalDistanceKm,
+      distanceMiles: outBuilt.totalDistanceMiles,
       stops: row.hubs.length,
       transitSummary: outBuilt.transitSummary,
       segments: outBuilt.segments,
@@ -1540,12 +1742,19 @@ export function buildFallbackFlights(params: {
               origin: d,
               originCity: destCity,
               originAirport: destAirport,
+              originTerminal: retBuilt.segments[0]?.originTerminal,
+              originTerminalRoad: retBuilt.segments[0]?.originTerminalRoad,
               destination: o,
               destinationCity: originCity,
               destinationAirport: originAirport,
+              destinationTerminal: retBuilt.segments[retBuilt.segments.length - 1]?.destinationTerminal,
+              destinationTerminalRoad: retBuilt.segments[retBuilt.segments.length - 1]?.destinationTerminalRoad,
+              routeCorridor: buildRouteTerminalCorridor(retBuilt.segments),
               departureTime: `${effectiveReturnDate} ${row.retDep}`,
               arrivalTime: retBuilt.arrivalTime,
               durationMinutes: retBuilt.totalDuration,
+              distanceKm: retBuilt.totalDistanceKm,
+              distanceMiles: retBuilt.totalDistanceMiles,
               stops: row.hubs.length,
               bookingCode: retLegDetail?.rbd ?? effectiveBookingRbd,
               cabinName: retLegDetail?.cabinName ?? lowestGds?.cabinName ?? cabinDisplay,
@@ -1821,6 +2030,23 @@ export function mapManualFlightToResult(
     sourceLabel: 'MTI Direct Tariff',
   };
 
+  const outOrigTerm = resolveAirportTerminalAndRoad({
+    airportCode: originUpper,
+    airlineCode: mf.airlineCode.toUpperCase(),
+    isDomestic,
+  });
+  const outDestTerm = resolveAirportTerminalAndRoad({
+    airportCode: destUpper,
+    airlineCode: mf.airlineCode.toUpperCase(),
+    isDomestic,
+  });
+
+  const outDist = resolveFlightSegmentDistance({
+    origin: originUpper,
+    destination: destUpper,
+    durationMinutes: mf.durationMinutes,
+  });
+
   const outSeg: FlightSegment = {
     flightNumber: mf.flightNumber.toUpperCase(),
     airline: mf.airline,
@@ -1831,16 +2057,40 @@ export function mapManualFlightToResult(
     origin: originUpper,
     originCity,
     originAirport,
+    originTerminal: outOrigTerm.terminal,
+    originTerminalRoad: outOrigTerm.road,
     destination: destUpper,
     destinationCity: destCity,
     destinationAirport: destAirport,
+    destinationTerminal: outDestTerm.terminal,
+    destinationTerminalRoad: outDestTerm.road,
     departureTime: dep,
     arrivalTime: arr,
     durationMinutes: mf.durationMinutes,
+    distanceKm: outDist.distanceKm,
+    distanceMiles: outDist.distanceMiles,
     baggageCarryOn: baggageSummary.carryOn,
     baggageChecked: baggageSummary.checked,
     seatsLeft: mf.availableSeats,
   };
+
+  const retOrigCode = ret ? ret.origin.toUpperCase() : destUpper;
+  const retDestCode = ret ? ret.destination.toUpperCase() : originUpper;
+  const retOrigTerm = resolveAirportTerminalAndRoad({
+    airportCode: retOrigCode,
+    airlineCode: (ret?.airlineCode || mf.airlineCode).toUpperCase(),
+    isDomestic,
+  });
+  const retDestTerm = resolveAirportTerminalAndRoad({
+    airportCode: retDestCode,
+    airlineCode: (ret?.airlineCode || mf.airlineCode).toUpperCase(),
+    isDomestic,
+  });
+  const retDist = resolveFlightSegmentDistance({
+    origin: retOrigCode,
+    destination: retDestCode,
+    durationMinutes: ret ? ret.durationMinutes : mf.durationMinutes,
+  });
 
   const returnLeg: FlightResult['returnLeg'] =
     isRoundWay && effectiveReturnDate
@@ -1850,15 +2100,22 @@ export function mapManualFlightToResult(
             airlineCode: ret.airlineCode.toUpperCase(),
             flightNumber: ret.flightNumber.toUpperCase(),
             aircraft: ret.aircraft || aircraft,
-            origin: ret.origin.toUpperCase(),
+            origin: retOrigCode,
             originCity: ret.originCity || destCity,
             originAirport: ret.originAirport || destAirport,
-            destination: ret.destination.toUpperCase(),
+            originTerminal: retOrigTerm.terminal,
+            originTerminalRoad: retOrigTerm.road,
+            destination: retDestCode,
             destinationCity: ret.destinationCity || originCity,
             destinationAirport: ret.destinationAirport || originAirport,
+            destinationTerminal: retDestTerm.terminal,
+            destinationTerminalRoad: retDestTerm.road,
+            routeCorridor: `${retOrigCode} (${retOrigTerm.terminal}) -> ${retDestCode} (${retDestTerm.terminal})`,
             departureTime: ret.departureTime.includes('-') ? ret.departureTime : `${effectiveReturnDate} ${ret.departureTime}`,
             arrivalTime: ret.arrivalTime.includes('-') ? ret.arrivalTime : `${effectiveReturnDate} ${ret.arrivalTime}`,
             durationMinutes: ret.durationMinutes,
+            distanceKm: retDist.distanceKm,
+            distanceMiles: retDist.distanceMiles,
             stops: ret.stops,
             transitSummary: 'Direct Non-Stop',
             segments: [
@@ -1869,15 +2126,21 @@ export function mapManualFlightToResult(
                 aircraft: ret.aircraft || aircraft,
                 cabinClass: cabinMeta.name,
                 bookingCode: cabinMeta.rbd,
-                origin: ret.origin.toUpperCase(),
+                origin: retOrigCode,
                 originCity: ret.originCity || destCity,
                 originAirport: ret.originAirport || destAirport,
-                destination: ret.destination.toUpperCase(),
+                originTerminal: retOrigTerm.terminal,
+                originTerminalRoad: retOrigTerm.road,
+                destination: retDestCode,
                 destinationCity: ret.destinationCity || originCity,
                 destinationAirport: ret.destinationAirport || originAirport,
+                destinationTerminal: retDestTerm.terminal,
+                destinationTerminalRoad: retDestTerm.road,
                 departureTime: ret.departureTime.includes('-') ? ret.departureTime : `${effectiveReturnDate} ${ret.departureTime}`,
                 arrivalTime: ret.arrivalTime.includes('-') ? ret.arrivalTime : `${effectiveReturnDate} ${ret.arrivalTime}`,
                 durationMinutes: ret.durationMinutes,
+                distanceKm: retDist.distanceKm,
+                distanceMiles: retDist.distanceMiles,
                 baggageCarryOn: baggageSummary.carryOn,
                 baggageChecked: baggageSummary.checked,
                 seatsLeft: ret.availableSeats,
@@ -1892,12 +2155,19 @@ export function mapManualFlightToResult(
             origin: destUpper,
             originCity: destCity,
             originAirport: destAirport,
+            originTerminal: outDestTerm.terminal,
+            originTerminalRoad: outDestTerm.road,
             destination: originUpper,
             destinationCity: originCity,
             destinationAirport: originAirport,
+            destinationTerminal: outOrigTerm.terminal,
+            destinationTerminalRoad: outOrigTerm.road,
+            routeCorridor: `${destUpper} (${outDestTerm.terminal}) -> ${originUpper} (${outOrigTerm.terminal})`,
             departureTime: `${effectiveReturnDate} ${shiftClock(mf.arrivalTime, 2)}`,
             arrivalTime: `${effectiveReturnDate} ${shiftClock(mf.arrivalTime, 2 + Math.max(1, Math.round(mf.durationMinutes / 60)))}`,
             durationMinutes: mf.durationMinutes,
+            distanceKm: outDist.distanceKm,
+            distanceMiles: outDist.distanceMiles,
             stops: mf.stops,
             transitSummary: 'Direct Non-Stop',
             segments: [
@@ -1911,12 +2181,18 @@ export function mapManualFlightToResult(
                 origin: destUpper,
                 originCity: destCity,
                 originAirport: destAirport,
+                originTerminal: outDestTerm.terminal,
+                originTerminalRoad: outDestTerm.road,
                 destination: originUpper,
                 destinationCity: originCity,
                 destinationAirport: originAirport,
+                destinationTerminal: outOrigTerm.terminal,
+                destinationTerminalRoad: outOrigTerm.road,
                 departureTime: `${effectiveReturnDate} ${shiftClock(mf.arrivalTime, 2)}`,
                 arrivalTime: `${effectiveReturnDate} ${shiftClock(mf.arrivalTime, 2 + Math.max(1, Math.round(mf.durationMinutes / 60)))}`,
                 durationMinutes: mf.durationMinutes,
+                distanceKm: outDist.distanceKm,
+                distanceMiles: outDist.distanceMiles,
                 baggageCarryOn: baggageSummary.carryOn,
                 baggageChecked: baggageSummary.checked,
                 seatsLeft: mf.availableSeats,
@@ -2016,12 +2292,19 @@ export function mapManualFlightToResult(
     origin: originUpper,
     originCity,
     originAirport,
+    originTerminal: outOrigTerm.terminal,
+    originTerminalRoad: outOrigTerm.road,
     destination: destUpper,
     destinationCity: destCity,
     destinationAirport: destAirport,
+    destinationTerminal: outDestTerm.terminal,
+    destinationTerminalRoad: outDestTerm.road,
+    routeCorridor: buildRouteTerminalCorridor([outSeg]),
     departureTime: dep,
     arrivalTime: arr,
     durationMinutes: mf.durationMinutes,
+    distanceKm: outDist.distanceKm,
+    distanceMiles: outDist.distanceMiles,
     stops: mf.stops,
     transitSummary: mf.stops === 0 ? 'Direct Non-Stop' : `${mf.stops} Stop`,
     segments: [outSeg],
@@ -2056,6 +2339,10 @@ export function mapManualFlightToResult(
 
 function toFlightLegFromResult(res: FlightResult, legIndex: number, legLabel: string): FlightLeg {
   const lowestGds = (res.gdsClasses ?? []).slice().sort((a, b) => a.totalPrice - b.totalPrice)[0];
+  const legDist =
+    res.distanceKm && res.distanceKm > 0
+      ? { distanceKm: res.distanceKm, distanceMiles: res.distanceMiles ?? Math.max(1, Math.round(res.distanceKm * 0.621371)) }
+      : summarizeFlightSegmentDistances(res.segments ?? [], res.origin, res.destination, res.durationMinutes);
   return {
     legIndex,
     legLabel,
@@ -2066,12 +2353,19 @@ function toFlightLegFromResult(res: FlightResult, legIndex: number, legLabel: st
     origin: res.origin,
     originCity: res.originCity,
     originAirport: res.originAirport,
+    originTerminal: res.originTerminal ?? res.segments?.[0]?.originTerminal,
+    originTerminalRoad: res.originTerminalRoad ?? res.segments?.[0]?.originTerminalRoad,
     destination: res.destination,
     destinationCity: res.destinationCity,
     destinationAirport: res.destinationAirport,
+    destinationTerminal: res.destinationTerminal ?? res.segments?.[res.segments.length - 1]?.destinationTerminal,
+    destinationTerminalRoad: res.destinationTerminalRoad ?? res.segments?.[res.segments.length - 1]?.destinationTerminalRoad,
+    routeCorridor: res.routeCorridor ?? (res.segments ? buildRouteTerminalCorridor(res.segments) : undefined),
     departureTime: res.departureTime,
     arrivalTime: res.arrivalTime,
     durationMinutes: res.durationMinutes,
+    distanceKm: legDist.distanceKm,
+    distanceMiles: legDist.distanceMiles,
     stops: res.stops,
     bookingCode: lowestGds?.rbd ?? res.bookingCode,
     cabinName: lowestGds?.cabinName ?? res.cabinName,
@@ -2168,6 +2462,8 @@ export function combineMultiCityFlightLegs(params: {
 
     const totalDuration = combo.reduce((s, c) => s + c.durationMinutes, 0);
     const totalStops = combo.reduce((s, c) => s + c.stops, 0);
+    const totalDistanceKm = multiLegs.reduce((s, l) => s + (l.distanceKm || 0), 0);
+    const totalDistanceMiles = totalDistanceKm > 0 ? Math.max(1, Math.round(totalDistanceKm * 0.621371)) : 0;
     const allRefundable = combo.every((c) => c.refundable);
     const minSeats = Math.max(1, Math.min(...combo.map((c) => c.availableSeats ?? 9)));
     const allLive = combo.every((c) => c.provider === 'Priceline Live');
@@ -2268,12 +2564,21 @@ export function combineMultiCityFlightLegs(params: {
       origin: first.origin,
       originCity: first.originCity,
       originAirport: first.originAirport,
+      originTerminal: first.originTerminal,
+      originTerminalRoad: first.originTerminalRoad,
       destination: last.destination,
       destinationCity: last.destinationCity,
       destinationAirport: last.destinationAirport,
+      destinationTerminal: last.destinationTerminal,
+      destinationTerminalRoad: last.destinationTerminalRoad,
+      routeCorridor: syncedLegs
+        .map((l) => l.routeCorridor || `${l.origin}${l.originTerminal ? ` (${l.originTerminal})` : ''} -> ${l.destination}${l.destinationTerminal ? ` (${l.destinationTerminal})` : ''}`)
+        .join(' | '),
       departureTime: first.departureTime,
       arrivalTime: last.arrivalTime,
       durationMinutes: totalDuration,
+      distanceKm: totalDistanceKm,
+      distanceMiles: totalDistanceMiles,
       stops: totalStops,
       transitSummary,
       segments: first.segments,

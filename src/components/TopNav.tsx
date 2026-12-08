@@ -53,13 +53,22 @@ interface TopNavProps {
 export function MTILogo({
   light = false,
   compact = false,
+  headerResponsive = false,
   brandShortName = 'MTI',
 }: {
   light?: boolean;
   compact?: boolean;
+  headerResponsive?: boolean;
   brandShortName?: string;
 }) {
-  return <MTIAirlineLogo light={light} compact={compact} brandShortName={brandShortName} />;
+  return (
+    <MTIAirlineLogo
+      light={light}
+      compact={compact}
+      headerResponsive={headerResponsive}
+      brandShortName={brandShortName}
+    />
+  );
 }
 
 export function TopNav({
@@ -112,17 +121,17 @@ export function TopNav({
       )}
 
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200/80 shadow-[0_1px_4px_rgba(0,2,110,0.04)]">
-        <div className="max-w-[1280px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-[1280px] mx-auto px-3 sm:px-5 xl:px-6 h-16 flex items-center justify-between gap-2 lg:gap-3">
           <button
             type="button"
             onClick={() => onNavigate('home', { serviceTab: 'flight' })}
-            className="min-w-0 shrink focus:outline-none cursor-pointer"
+            className="shrink-0 focus:outline-none cursor-pointer"
             aria-label="Maliha Travels International Home"
           >
-            <MTILogo brandShortName={settings.brandShortName} />
+            <MTILogo headerResponsive brandShortName={settings.brandShortName} />
           </button>
 
-          <nav className="hidden md:flex items-center gap-1 lg:gap-2" aria-label="Travel Services">
+          <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 xl:gap-2 min-w-0" aria-label="Travel Services">
             {navTabs.map((tab) => {
               const active = isServiceActive(tab.id);
               return (
@@ -134,7 +143,7 @@ export function TopNav({
                     else if (tab.id === 'giftcard') onNavigate('giftcard');
                     else onNavigate('home', { serviceTab: tab.id });
                   }}
-                  className={`group flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer border-b-2 ${
+                  className={`group flex items-center gap-1.5 xl:gap-2 px-2 lg:px-2.5 xl:px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer border-b-2 ${
                     active
                       ? 'text-[#00026E] border-[#FCCD03] bg-[#00026E]/4'
                       : 'text-slate-600 border-transparent hover:text-[#00026E] hover:bg-slate-50'
@@ -147,11 +156,11 @@ export function TopNav({
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 xl:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setCurrency(currency === 'BDT' ? 'USD' : 'BDT')}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-bold text-[#00026E] hover:bg-slate-50 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 text-xs font-bold text-[#00026E] hover:bg-slate-50 cursor-pointer"
               title="Switch Currency"
             >
               <Globe2 className="h-3.5 w-3.5 text-slate-500" />
@@ -162,10 +171,10 @@ export function TopNav({
               type="button"
               onClick={onOpenChat}
               aria-label="Live Support Chat"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#00026E] hover:bg-slate-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-[#00026E] hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <MessageSquare className="h-4 w-4 text-[#00026E]" />
-              <span className="hidden sm:inline">Chat</span>
+              <span className="hidden xl:inline">Chat</span>
             </button>
 
             {firebaseUser ? (
@@ -177,7 +186,7 @@ export function TopNav({
                 <span className="h-6 w-6 rounded-full bg-[#00026E] text-[#FCCD03] flex items-center justify-center text-[11px] font-bold">
                   {initials}
                 </span>
-                <span className="hidden sm:inline max-w-[110px] truncate">
+                <span className="hidden xl:inline max-w-[100px] truncate">
                   {userProfile?.displayName || 'Account'}
                 </span>
               </button>
@@ -186,14 +195,14 @@ export function TopNav({
                 <button
                   type="button"
                   onClick={() => onOpenAuth('signin')}
-                  className="rounded-lg bg-[#00026E] hover:bg-[#081B4B] px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="rounded-lg bg-[#00026E] hover:bg-[#081B4B] px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenAuth('signup')}
-                  className="hidden sm:inline-flex rounded-lg bg-[#FCCD03] hover:bg-[#eec100] px-3.5 py-2 text-xs font-bold text-[#00026E] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="hidden lg:inline-flex rounded-lg bg-[#FCCD03] hover:bg-[#eec100] px-3.5 py-2 text-xs font-bold text-[#00026E] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
                   Sign Up
                 </button>
@@ -204,7 +213,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={() => onNavigate('admin')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   activeRoute === 'admin'
                     ? 'bg-[#FCCD03] text-[#00026E]'
                     : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
@@ -219,7 +228,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={() => onNavigate('manager')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   activeRoute === 'manager'
                     ? 'bg-[#FCCD03] text-[#00026E]'
                     : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
@@ -234,7 +243,7 @@ export function TopNav({
               <button
                 type="button"
                 onClick={() => onNavigate('staff')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   activeRoute === 'staff'
                     ? 'bg-[#FCCD03] text-[#00026E]'
                     : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
@@ -248,7 +257,7 @@ export function TopNav({
             <button
               type="button"
               onClick={() => setDrawerOpen((v) => !v)}
-              className="p-2 rounded-lg text-[#00026E] hover:bg-slate-100 transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-[#00026E] hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
               aria-label="Open menu drawer"
             >
               {drawerOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}

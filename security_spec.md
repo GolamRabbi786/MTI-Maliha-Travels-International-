@@ -1,7 +1,7 @@
 # Security Specification & Dirty Dozen Adversarial Payloads
 
 ## 1. Data Invariants
-1. **Identity & Privilege Integrity**: Users cannot self-assign `role: "admin"` or `accountStatus: "suspended"` during registration, nor escalate their own `role` during profile updates. Only an existing verified admin (`/admins/{uid}`) or the bootstrapped admin email (`mdharunorroshid2000786@gmail.com` with `email_verified == true`) can grant admin roles or modify user roles.
+1. **Identity & Privilege Integrity**: Users cannot self-assign `role: "admin"` or `accountStatus: "suspended"` during registration, nor escalate their own `role` during profile updates. Only an existing verified admin (`/admins/{uid}`) or a verified bootstrapped admin email (`abubokkor3.1416@gmail.com`, `mdharunorroshid2000786@gmail.com`, `golamrabbiofficial786@gmail.com`) can grant admin roles or modify user roles.
 2. **PII Isolation**: `/users/{userId}` contains PII (`email`, `phone`, `company`). Reads and lists are strictly restricted to the document owner or verified staff/admin.
 3. **Booking Ownership & Lifecycle**: Customers may only create bookings with `userId == request.auth.uid`, `status == "pending"`, and `paymentStatus == "unpaid"`. Customers cannot modify pricing fields, `paymentStatus`, or transition a booking into `confirmed`/`completed`; once `status` reaches `completed` or `cancelled`, non-admins cannot mutate the record.
 4. **Query Enforcer**: Every `allow list` rule evaluates `resource.data` against `request.auth.uid` or admin/staff privileges—never delegating query filtering solely to the client.

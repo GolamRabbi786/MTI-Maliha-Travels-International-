@@ -22,6 +22,7 @@ import {
 import {
   buildFallbackFlights,
   buildFallbackHotels,
+  combineMultiCityFlightLegs,
   computeNightsBetween,
   mapManualFlightToResult,
   normalizeBookingHotels,
@@ -30,13 +31,18 @@ import {
   STARTER_PROMOTIONS,
 } from './travelNormalizers.ts';
 import {
+  calculateGreatCircleDistanceKm,
   countryCodeToFlag,
   findAirportByCode,
+  formatFlightDistance,
   getAirlineLogoPaths,
   getGlobalAirportsCount,
   IATA_AIRLINES,
   IATA_AIRPORTS,
   mergeGlobalAirportRecords,
+  resolveAirlineCodeForBooking,
+  resolveAirportTerminalAndRoad,
+  resolveFlightSegmentDistance,
   searchHotelDestinations,
   searchIataAirlines,
   searchIataAirportsAndAirlines,
@@ -45,8 +51,9 @@ import {
   buildETicketViewModel,
   buildFlightItineraryMeta,
   parseItineraryMeta,
+  toPdfSafeText,
 } from './eticketPdf.ts';
-import type { Booking, TravelPackage, UserProfile } from './types.ts';
+import type { Booking, FlightFareOption, FlightResult, TravelPackage, UserProfile } from './types.ts';
 
 test('calculateBookingPricing applies markup, flat service fee, tax, and promo discount accurately', () => {
   const promo = STARTER_PROMOTIONS[0]; // 7% discount, maxDiscount 45
@@ -821,8 +828,594 @@ test('buildETicketViewModel renders both With Price and Without Price modes and 
   assert.equal(deskWithPriceVm.metadataCells.find((c) => c.label === 'RESERVATION PNR')?.value, 'P9X77M');
   assert.equal(deskWithPriceVm.metadataCells.find((c) => c.label === 'AIRLINE PNR')?.value, 'EK491B');
   assert.equal(deskWithPriceVm.passengers[0].ticketNumber, '176-5540991201');
+  assert.ok(deskWithPriceVm.fareSummary!.breakdownLines.length >= 2);
 });
 
+test('buildFlightItineraryMeta expands connecting flight segments and preserves layover notes under rules limit', () => {
+  const connectingFlight: FlightResult = {
+    id: 'flt_conn_1',
+    tripType: 'oneway',
+    airline: 'Air India',
+    airlineCode: 'AI',
+    flightNumber: 'AI-2184',
+    aircraft: 'Airbus A320neo',
+    origin: 'DAC',
+    originCity: 'Dhaka',
+    originAirport: 'Hazrat Shahjalal Intl Airport',
+    destination: 'DXB',
+    destinationCity: 'Dubai',
+    destinationAirport: 'Dubai Intl Airport',
+    departureTime: '2026-11-28 11:45',
+    arrivalTime: '2026-11-28 21:55',
+    durationMinutes: 610,
+    stops: 1,
+    cabinClass: 'ECO',
+    cabinName: 'Economy',
+    basePrice: 335,
+    taxAmount: 1,
+    currency: 'USD',
+    provider: 'Sabre GDS',
+    refundable: true,
+    segments: [
+      {
+        flightNumber: 'AI-2184',
+        airline: 'Air India',
+        airlineCode: 'AI',
+        aircraft: 'Airbus A320neo',
+        origin: 'DAC',
+        originCity: 'Dhaka',
+        originAirport: 'Hazrat Shahjalal Intl Airport',
+        destination: 'BOM',
+        destinationCity: 'Mumbai',
+        destinationAirport: 'Chhatrapati Shivaji Maharaj Intl Airport',
+        departureTime: '2026-11-28 11:45',
+        arrivalTime: '2026-11-28 14:45',
+        durationMinutes: 210,
+        layoverMinutesAfter: 310,
+        layoverCity: 'Mumbai',
+      },
+      {
+        flightNumber: 'AI-983',
+        airline: 'Air India',
+        airlineCode: 'AI',
+        aircraft: 'Boeing 787-9',
+        origin: 'BOM',
+        originCity: 'Mumbai',
+        originAirport: 'Chhatrapati Shivaji Maharaj Intl Airport',
+        destination: 'DXB',
+        destinationCity: 'Dubai',
+        destinationAirport: 'Dubai Intl Airport',
+        departureTime: '2026-11-28 19:55',
+        arrivalTime: '2026-11-28 21:55',
+        durationMinutes: 210,
+      },
+    ],
+  };
 
+  const fare: FlightFareOption = {
+    id: 'fare_1',
+    tierName: 'Economy',
+    rbd: 'Y',
+    baseFare: 335,
+    taxFare: 1,
+    totalPrice: 336,
+    carryOn: '7kg',
+    checkedBaggage: '30kg',
+    refundable: true,
+    changeable: true,
+    refundPolicyNote: 'Flexible',
+  };
 
+  const rawMeta = buildFlightItineraryMeta(connectingFlight, fare);
+  assert.ok(rawMeta.length <= 2400);
+  const parsed = parseItineraryMeta(rawMeta);
+  assert.ok(parsed);
+  assert.equal(parsed!.legs.length, 2);
+  assert.match(parsed!.legs[0].layoverNote || '', /Change of plane 5h:10m Layover in Mumbai/);
 
+  const booking: Booking = {
+    id: 'bk_conn_1',
+    bookingRef: 'TBBR00515401',
+    reservationPnr: '1B1C80',
+    airlinePnr: 'FF6408',
+    ticketNumber: '7799368517854',
+    ticketDeliveryStatus: 'delivered',
+    userId: 'usr_1',
+    customerName: 'Mr Kaniz Fatema',
+    customerEmail: 'kaniz@example.com',
+    bookingType: 'flight',
+    title: 'Air India (AI-2184)',
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-11-28',
+    travelersCount: 1,
+    baseAmount: 334.75,
+    markupAmount: 1,
+    taxAmount: 0,
+    discountAmount: 10.04,
+    totalAmount: 325.71,
+    currency: 'USD',
+    provider: 'Sabre GDS',
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    itineraryMeta: rawMeta,
+    createdAt: '2026-11-21T08:11:00.000Z',
+    updatedAt: '2026-11-21T08:11:00.000Z',
+  };
+
+  const vm = buildETicketViewModel(booking, DEFAULT_BUSINESS_SETTINGS, { withPrice: true });
+  assert.equal(vm.legs.length, 2);
+  assert.ok(vm.bannerRouteText.startsWith('DAC-BOM-DXB'));
+  assert.equal(vm.summaryRouteText, 'DAC - DXB');
+  assert.equal(vm.stopsSummaryText, '1 Stop');
+  assert.equal(vm.reminderItems.length, 5);
+});
+
+test('buildETicketViewModel preserves full structured passenger passport manifest, bold PNR highlight flags, and untruncated remarks/addons', () => {
+  const longRemark =
+    'Wheelchair assistance requested at DAC and DXB arrival concourse; passenger requires vegetarian halal meal and adjacent window seating near front cabin.';
+  const longAddons = 'Priority Lounge Access + Extra 15kg Checked Baggage + Flexible Date Change';
+
+  const booking: Booking = {
+    id: 'bk_manifest_1',
+    bookingRef: 'TBBR99887766',
+    reservationPnr: 'MTIPNR99',
+    airlinePnr: 'EK7788AA',
+    ticketNumber: '176-9988776655, 176-9988776656',
+    ticketDeliveryStatus: 'delivered',
+    userId: 'usr_manifest',
+    customerName: 'MR. TARIQUL ISLAM',
+    customerEmail: 'tariq@example.com',
+    customerPhone: '+8801711000000',
+    bookingType: 'flight',
+    title: 'Emirates (EK-585)',
+    subtitle: 'EK-585 · Economy',
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-12-25',
+    checkOutDate: '2026-12-25',
+    travelersCount: 2,
+    passengers: [
+      {
+        title: 'MR.',
+        paxType: 'ADULT',
+        firstName: 'Tariqul',
+        lastName: 'Islam',
+        dob: '1991-04-12',
+        gender: 'Male',
+        nationality: 'Bangladesh',
+        passportNumber: 'BD8877665',
+        passportExpiry: '2031-08-20',
+        passportCountry: 'Bangladesh',
+        frequentFlyer: 'EK-449911',
+        mealPreference: 'Halal (MOML)',
+        seatPreference: 'Window',
+      },
+      {
+        title: 'MISS',
+        paxType: 'CHILD',
+        firstName: 'Amina',
+        lastName: 'Islam',
+        dob: '2018-09-03',
+        gender: 'Female',
+        nationality: 'Bangladesh',
+        passportNumber: 'BD4433221',
+        passportExpiry: '2029-11-15',
+        passportCountry: 'Bangladesh',
+      },
+    ],
+    baseAmount: 980,
+    markupAmount: 45,
+    taxAmount: 75,
+    discountAmount: 25,
+    promoCode: 'FAMILY25',
+    totalAmount: 1075,
+    currency: 'USD',
+    provider: 'Emirates NDC',
+    addonsSummary: longAddons,
+    notes: longRemark,
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    createdAt: '2026-12-05T10:00:00.000Z',
+    updatedAt: '2026-12-05T10:15:00.000Z',
+  };
+
+  const vm = buildETicketViewModel(booking, DEFAULT_BUSINESS_SETTINGS, { withPrice: true });
+  assert.equal(vm.passengers.length, 2);
+  assert.equal(vm.passengers[0].name, 'MR. TARIQUL ISLAM');
+  assert.equal(vm.passengers[0].type, 'ADULT');
+  assert.equal(vm.passengers[0].ticketNumber, '176-9988776655');
+  assert.equal(vm.passengers[0].passportNumber, 'BD8877665');
+  assert.equal(vm.passengers[0].passportExpiry, '2031-08-20');
+  assert.ok(vm.passengers[0].documentSummaryLines.some((l) => l.includes('DOB: 1991-04-12')));
+  assert.ok(vm.passengers[0].documentSummaryLines.some((l) => l.includes('Passport / NID: BD8877665')));
+  assert.ok(vm.passengers[0].documentSummaryLines.some((l) => l.includes('Freq. Flyer: EK-449911')));
+
+  assert.equal(vm.passengers[1].name, 'MISS AMINA ISLAM');
+  assert.equal(vm.passengers[1].type, 'CHILD');
+  assert.equal(vm.passengers[1].ticketNumber, '176-9988776656');
+  assert.ok(vm.passengers[1].documentSummaryLines.some((l) => l.includes('BD4433221')));
+
+  assert.equal(vm.metadataCells.find((c) => c.label === 'BOOKING REFERENCE')?.highlight, true);
+  assert.equal(vm.metadataCells.find((c) => c.label === 'RESERVATION PNR')?.highlight, true);
+  assert.equal(vm.metadataCells.find((c) => c.label === 'AIRLINE PNR')?.highlight, true);
+  assert.equal(vm.metadataCells.find((c) => c.label === 'PASSENGERS')?.value, '1 Adult, 1 Child');
+
+  assert.equal(vm.notesText, longRemark);
+  assert.equal(vm.addonsText, longAddons);
+  assert.ok(vm.fareSummary!.breakdownLines.some((b) => b.label.includes(longAddons)));
+});
+
+test('toPdfSafeText sanitizes Unicode glyphs for Helvetica PDF rendering and formats addons cleanly', () => {
+  const dirty = 'Multi-City 2 Legs (DAC → CXB → DXB) · Passport: A1234568 — Verified “OK” ⇄ Gate';
+  const cleaned = toPdfSafeText(dirty);
+  assert.equal(
+    cleaned,
+    'Multi-City 2 Legs (DAC -> CXB -> DXB) | Passport: A1234568 - Verified "OK" <-> Gate',
+  );
+  assert.equal(/[^\x20-\x7E]/.test(cleaned), false);
+
+  const booking: Booking = {
+    id: 'bk_safe_1',
+    bookingRef: 'TBBR12345678',
+    reservationPnr: 'PNR999',
+    airlinePnr: 'AIR999',
+    ticketNumber: '779-1234567890',
+    ticketDeliveryStatus: 'delivered',
+    userId: 'usr_safe',
+    customerName: 'Mr Test Traveler',
+    customerEmail: 'test@example.com',
+    bookingType: 'flight',
+    title: 'US-Bangla Airlines (BS-141)',
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-12-20',
+    travelersCount: 1,
+    baseAmount: 420,
+    markupAmount: 20,
+    taxAmount: 30,
+    discountAmount: 0,
+    totalAmount: 470,
+    currency: 'USD',
+    provider: 'Sabre GDS',
+    addonsSummary: 'smsWeather, travelInsurance',
+    notes: 'Multi-City 2 Legs (DAC → CXB → DXB). Passport: A1234568 · Bank Transfer (NPSB/RTGS)',
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    createdAt: '2026-12-08T08:00:00.000Z',
+    updatedAt: '2026-12-08T08:00:00.000Z',
+  };
+
+  const vm = buildETicketViewModel(booking, DEFAULT_BUSINESS_SETTINGS, { withPrice: true });
+  assert.equal(vm.addonsText, 'SMS & Weather Alerts, Travel Insurance');
+  assert.equal(
+    vm.notesText,
+    'Multi-City 2 Legs (DAC -> CXB -> DXB). Passport: A1234568 | Bank Transfer (NPSB/RTGS)',
+  );
+  assert.equal(/[^\x20-\x7E]/.test(vm.notesText), false);
+});
+
+test('resolveAirportTerminalAndRoad honors live terminal first and enriches terminal & airport approach road across search and PDF', () => {
+  const liveOverride = resolveAirportTerminalAndRoad({
+    airportCode: 'LHR',
+    airlineCode: 'BA',
+    isDomestic: false,
+    liveTerminal: '4',
+    liveGate: 'A12',
+  });
+  assert.match(liveOverride.terminal, /Terminal 4/);
+  assert.match(liveOverride.terminal, /Gate A12/);
+  assert.ok(liveOverride.road.length > 5);
+
+  const dacDomestic = resolveAirportTerminalAndRoad({
+    airportCode: 'DAC',
+    airlineCode: 'BG',
+    isDomestic: true,
+  });
+  assert.equal(dacDomestic.terminal, 'Domestic Terminal');
+  assert.match(dacDomestic.road, /Airport Rd/);
+
+  const dxbEmirates = resolveAirportTerminalAndRoad({
+    airportCode: 'DXB',
+    airlineCode: 'EK',
+    isDomestic: false,
+  });
+  assert.match(dxbEmirates.terminal, /Terminal 3/);
+  assert.match(dxbEmirates.road, /Airport Rd/);
+
+  const livePricelinePayload = {
+    data: {
+      listings: [
+        {
+          id: 'pl_term_test',
+          totalPriceWithTaxesAndFees: { total: 540, currencyCode: 'USD' },
+          slices: [
+            {
+              durationInMinutes: 420,
+              segments: [
+                {
+                  marketingAirline: { code: 'EK', name: 'Emirates' },
+                  flightNumber: 'EK585',
+                  aircraft: 'Boeing 777-300ER',
+                  departInfo: {
+                    airport: { code: 'DAC', city: 'Dhaka', name: 'Hazrat Shahjalal Intl' },
+                    terminal: '2',
+                    gate: 'B4',
+                    time: { dateTime: '2026-12-28T10:15:00' },
+                  },
+                  arrivalInfo: {
+                    airport: { code: 'DXB', city: 'Dubai', name: 'Dubai Intl' },
+                    terminal: '3',
+                    time: { dateTime: '2026-12-28T13:55:00' },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const normalizedLive = normalizePricelineFlights(livePricelinePayload, {
+    origin: 'DAC',
+    destination: 'DXB',
+    departureDate: '2026-12-28',
+    cabinClass: 'ECO',
+  });
+  assert.equal(normalizedLive.length, 1);
+  assert.match(normalizedLive[0].originTerminal || '', /Terminal 2/);
+  assert.match(normalizedLive[0].originTerminalRoad || '', /Airport Rd/);
+  assert.match(normalizedLive[0].destinationTerminal || '', /Terminal 3/);
+  assert.match(normalizedLive[0].destinationTerminalRoad || '', /Airport Rd/);
+  assert.ok((normalizedLive[0].routeCorridor || '').includes('DAC'));
+
+  const fallback = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'CXB',
+    departureDate: '2026-12-28',
+    cabinClass: 'ECO',
+  });
+  assert.ok(fallback.length > 0);
+  assert.ok(fallback[0].originTerminal);
+  assert.ok(fallback[0].originTerminalRoad);
+  assert.ok(fallback[0].destinationTerminal);
+  assert.ok(fallback[0].destinationTerminalRoad);
+
+  const fare: FlightFareOption = {
+    id: 'fare_term_1',
+    tierName: 'Economy Saver',
+    cabinCode: 'ECO',
+    rbd: 'Y',
+    baseFare: 440,
+    taxFare: 100,
+    totalPrice: 540,
+    carryOn: '7 Kg',
+    checkedBaggage: '30 Kg',
+    refundable: false,
+    changeable: true,
+    refundPolicyNote: 'Change fee applies',
+  };
+
+  const metaRaw = buildFlightItineraryMeta(normalizedLive[0], fare);
+  assert.ok(metaRaw.length <= 2400);
+  const booking: Booking = {
+    id: 'bk_term_1',
+    bookingRef: 'TBBR77665544',
+    reservationPnr: 'TERM11',
+    airlinePnr: 'EKTERM',
+    ticketNumber: '176-1122334455',
+    ticketDeliveryStatus: 'delivered',
+    userId: 'usr_term',
+    customerName: 'Ms Nadia Karim',
+    customerEmail: 'nadia@example.com',
+    bookingType: 'flight',
+    title: 'Emirates (EK-585)',
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-12-28',
+    travelersCount: 1,
+    baseAmount: 540,
+    markupAmount: 20,
+    taxAmount: 30,
+    discountAmount: 0,
+    totalAmount: 590,
+    currency: 'USD',
+    provider: 'Sabre GDS',
+    itineraryMeta: metaRaw,
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    createdAt: '2026-12-08T08:00:00.000Z',
+    updatedAt: '2026-12-08T08:00:00.000Z',
+  };
+
+  const vm = buildETicketViewModel(booking, DEFAULT_BUSINESS_SETTINGS, { withPrice: true });
+  assert.match(vm.legs[0].originTerminal || '', /Terminal 2/);
+  assert.match(vm.legs[0].originTerminalRoad || '', /Airport Rd/);
+  assert.match(vm.legs[0].destinationTerminal || '', /Terminal 3/);
+  assert.match(vm.legs[0].destinationTerminalRoad || '', /Airport Rd/);
+  assert.match(vm.terminalRouteCorridor, /DAC \(Terminal 2.*\) -> DXB \(Terminal 3\)/);
+});
+
+test('resolveAirlineCodeForBooking guarantees real IATA carrier codes even without itineraryMeta or with ICAO/generic subtitles', () => {
+  assert.equal(
+    resolveAirlineCodeForBooking({
+      title: 'Emirates (DAC -> DXB)',
+      subtitle: 'Economy Class · 30kg',
+    }),
+    'EK',
+  );
+  assert.equal(resolveAirlineCodeForBooking({ airlineCode: 'UAE' }), 'EK');
+  assert.equal(resolveAirlineCodeForBooking({ airlineCode: 'GL', flightNumber: '2A-451' }), '2A');
+  assert.equal(resolveAirlineCodeForBooking({ airlineName: 'Himalaya Airlines' }), 'H9');
+  assert.equal(resolveAirlineCodeForBooking({ airlineName: 'Druk Air Royal Bhutan' }), 'KB');
+  assert.equal(resolveAirlineCodeForBooking({ title: 'IndiGo (6E-1852)' }), '6E');
+
+  const bookingNoMeta: Booking = {
+    id: 'bk_nometa_ek',
+    bookingRef: 'TBBR55443322',
+    reservationPnr: 'NO_META_1',
+    airlinePnr: 'EK9988',
+    ticketNumber: '176-5544332211',
+    ticketDeliveryStatus: 'delivered',
+    userId: 'usr_nometa',
+    customerName: 'Mr Rafiqul Alam',
+    customerEmail: 'rafiq@example.com',
+    bookingType: 'flight',
+    title: 'Emirates (DAC -> DXB)',
+    subtitle: 'Economy Class · 30kg',
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-12-30',
+    travelersCount: 1,
+    baseAmount: 510,
+    markupAmount: 20,
+    taxAmount: 30,
+    discountAmount: 0,
+    totalAmount: 560,
+    currency: 'USD',
+    provider: 'MTI Admin Desk',
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    createdAt: '2026-12-08T08:30:00.000Z',
+    updatedAt: '2026-12-08T08:30:00.000Z',
+  };
+
+  const vm = buildETicketViewModel(bookingNoMeta, DEFAULT_BUSINESS_SETTINGS, { withPrice: true });
+  assert.equal(vm.legs[0].airlineCode, 'EK');
+  assert.equal(vm.legs[0].airline, 'Emirates');
+});
+
+test('route and segment flight distance resolver extracts live distance, computes Haversine coordinates, and hydrates search + PDF itinerary', () => {
+  // 1. Live distance priority & formatting
+  const liveDist = resolveFlightSegmentDistance({
+    origin: 'DAC',
+    destination: 'DXB',
+    durationMinutes: 330,
+    liveDistanceKm: 3545,
+  });
+  assert.equal(liveDist.distanceKm, 3545);
+  assert.equal(liveDist.distanceMiles, 2203);
+  assert.equal(formatFlightDistance(liveDist.distanceKm), '3,545 km (2,203 mi)');
+  assert.equal(formatFlightDistance(liveDist.distanceKm, true), '3,545 km');
+
+  // 2. Airport directory coordinates great-circle calculation (DAC <-> DXB ~ 3540-3555 km, DAC <-> CXB ~ 295-315 km)
+  const dacDxb = resolveFlightSegmentDistance({ origin: 'DAC', destination: 'DXB' });
+  assert.ok(dacDxb.distanceKm >= 3520 && dacDxb.distanceKm <= 3570);
+  const dacCxb = resolveFlightSegmentDistance({ origin: 'DAC', destination: 'CXB' });
+  assert.ok(dacCxb.distanceKm >= 295 && dacCxb.distanceKm <= 325);
+  assert.ok(calculateGreatCircleDistanceKm(23.8433, 90.3978, 25.2532, 55.3657) > 3500);
+
+  // 3. Live Priceline payload with segment distance & coordinates
+  const liveConnecting = normalizePricelineFlights(
+    {
+      data: {
+        listings: [
+          {
+            id: 'pl_dist_1',
+            totalPriceWithTaxesAndFees: { total: 465, currencyCode: 'USD' },
+            slices: [
+              {
+                durationInMinutes: 590,
+                segments: [
+                  {
+                    marketingAirline: { code: 'QR', name: 'Qatar Airways' },
+                    flightNumber: 'QR-641',
+                    distanceInMiles: 2436,
+                    durationInMinutes: 315,
+                    departInfo: { time: '2026-12-29 14:20', airport: { code: 'DAC', city: 'Dhaka', lat: 23.8433, lon: 90.3978 } },
+                    arrivalInfo: { time: '2026-12-29 17:35', airport: { code: 'DOH', city: 'Doha', lat: 25.2731, lon: 51.6081 } },
+                  },
+                  {
+                    marketingAirline: { code: 'QR', name: 'Qatar Airways' },
+                    flightNumber: 'QR-1014',
+                    durationInMinutes: 80,
+                    departInfo: { time: '2026-12-29 19:50', airport: { code: 'DOH', city: 'Doha', latitude: 25.2731, longitude: 51.6081 } },
+                    arrivalInfo: { time: '2026-12-29 22:10', airport: { code: 'DXB', city: 'Dubai', latitude: 25.2532, longitude: 55.3657 } },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { origin: 'DAC', destination: 'DXB', departureDate: '2026-12-29', cabinClass: 'ECO' },
+  );
+
+  assert.equal(liveConnecting.length, 1);
+  assert.equal(liveConnecting[0].segments?.length, 2);
+  assert.equal(liveConnecting[0].segments?.[0].distanceMiles, 2436);
+  assert.ok((liveConnecting[0].segments?.[1].distanceKm ?? 0) >= 360 && (liveConnecting[0].segments?.[1].distanceKm ?? 0) <= 400);
+  assert.ok((liveConnecting[0].distanceKm ?? 0) > 4200);
+
+  // 4. Multi-city combination + E-Ticket PDF metadata & ViewModel total distance
+  const leg1Pool = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'CXB',
+    departureDate: '2026-12-28',
+    cabinClass: 'ECO',
+  });
+  const leg2Pool = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'DXB',
+    departureDate: '2026-12-30',
+    cabinClass: 'ECO',
+  });
+  assert.ok((leg1Pool[0].distanceKm ?? 0) > 290);
+  const manualRes = mapManualFlightToResult(STARTER_MANUAL_FLIGHTS[0], '2026-12-28', { tripType: 'roundway' });
+  assert.ok((manualRes.distanceKm ?? 0) > 200);
+  assert.ok((manualRes.returnLeg?.distanceKm ?? 0) > 200);
+
+  const mcCombined = combineMultiCityFlightLegs({
+    legResultsMatrix: [leg1Pool, leg2Pool],
+    legs: [
+      { origin: 'DAC', destination: 'CXB', departureDate: '2026-12-28' },
+      { origin: 'DAC', destination: 'DXB', departureDate: '2026-12-30' },
+    ],
+    cabinClass: 'ECO',
+  });
+  assert.ok(mcCombined.length > 0);
+  assert.ok((mcCombined[0].distanceKm ?? 0) >= 3800);
+
+  const metaRaw = buildFlightItineraryMeta(liveConnecting[0], liveConnecting[0].fareOptions![0]);
+  assert.ok(metaRaw.length <= 2400);
+  const vm = buildETicketViewModel(
+    {
+      id: 'bk_dist_1',
+      bookingRef: 'TBBR88990011',
+      reservationPnr: 'DIST99',
+      airlinePnr: 'QRDIST',
+      ticketNumber: '157-8899001122',
+      ticketDeliveryStatus: 'delivered',
+      userId: 'usr_dist',
+      customerName: 'Mr Hasanuzzaman',
+      customerEmail: 'hasan@example.com',
+      bookingType: 'flight',
+      title: 'Qatar Airways (QR-641)',
+      origin: 'DAC',
+      destination: 'DXB',
+      checkInDate: '2026-12-29',
+      travelersCount: 1,
+      baseAmount: 465,
+      markupAmount: 20,
+      taxAmount: 30,
+      discountAmount: 0,
+      totalAmount: 515,
+      currency: 'USD',
+      provider: 'Priceline Live',
+      itineraryMeta: metaRaw,
+      status: 'confirmed',
+      paymentStatus: 'paid',
+      createdAt: '2026-12-08T09:00:00.000Z',
+      updatedAt: '2026-12-08T09:00:00.000Z',
+    },
+    DEFAULT_BUSINESS_SETTINGS,
+    { withPrice: true },
+  );
+  assert.equal(vm.legs.length, 2);
+  assert.ok((vm.legs[0].distanceKm ?? 0) > 3800);
+  assert.ok((vm.legs[1].distanceKm ?? 0) >= 360);
+  assert.ok(vm.totalDistanceKm > 4200);
+  assert.match(vm.totalDistanceText, /km \(\d[\d,]* mi\)/);
+});

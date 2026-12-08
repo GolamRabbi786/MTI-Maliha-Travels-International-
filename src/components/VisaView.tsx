@@ -3,16 +3,20 @@ import { CheckCircle2, FileCheck2, MapPin, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { formatUserFacingError } from '../lib/businessLogic.ts';
 import { createInquiryDoc } from '../lib/firestoreService.ts';
+import { CountryFlag } from './AirlineLogo.tsx';
 import { ServiceEmblem } from './BrandEmblems.tsx';
+import { VisaCountryCombobox } from './SearchControls.tsx';
 
 interface VisaViewProps {
   initialCountryCode?: string;
+  initialVisaType?: string;
   onRequireAuth: () => void;
 }
 
-export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewProps) {
+export function VisaView({ initialCountryCode = 'MY', initialVisaType = '', onRequireAuth }: VisaViewProps) {
   const { firebaseUser, userProfile, visaCountries, formatPrice, settings } = useAuth();
   const [selectedCode, setSelectedCode] = useState(initialCountryCode);
+  const [visaCategory, setVisaCategory] = useState(initialVisaType);
   const [name, setName] = useState(userProfile?.displayName || '');
   const [phone, setPhone] = useState(userProfile?.phone || '');
   const [email, setEmail] = useState(userProfile?.email || firebaseUser?.email || '');
@@ -24,6 +28,10 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
   useEffect(() => {
     setSelectedCode(initialCountryCode);
   }, [initialCountryCode]);
+
+  useEffect(() => {
+    setVisaCategory(initialVisaType);
+  }, [initialVisaType]);
 
   useEffect(() => {
     if (!name && (userProfile?.displayName || firebaseUser?.displayName)) {
@@ -69,7 +77,7 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
         name: name.trim() || userProfile?.displayName || 'Applicant',
         email: email.trim() || firebaseUser.email || 'applicant@malihatravels.com',
         phone: phone.trim(),
-        countryOrDestination: `${selectedVisa?.countryName || selectedCode} (${selectedVisa?.visaType || 'Tourist'})`,
+        countryOrDestination: `${selectedVisa?.countryName || selectedCode} (${visaCategory || selectedVisa?.visaType || 'Tourist'})`,
         message: notes.trim() || 'Requesting visa application consultation & document checklist verification.',
       });
       setSentId(id);
@@ -98,23 +106,20 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
             <p className="text-xs sm:text-sm text-blue-100 mt-1.5">
               Check embassy processing times, required documents, and start your application with {settings.companyName || 'Maliha Travels International (MTI)'} specialists.
             </p>
-            <div className="mt-5 max-w-xl rounded-xl bg-white p-2 flex flex-col sm:flex-row gap-2 shadow-xl">
-              <select
+            <div className="mt-5 max-w-2xl rounded-2xl bg-[#00026E]/65 backdrop-blur-md border border-white/20 p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shadow-2xl">
+              <VisaCountryCombobox
                 value={selectedCode}
-                onChange={(e) => setSelectedCode(e.target.value)}
-                className="flex-1 px-3 py-2 text-sm font-bold text-[#00026E] focus:outline-none"
-                aria-label="Select desired country"
-              >
-                {visaCountries.map((v) => (
-                  <option key={v.id} value={v.countryCode}>
-                    {v.countryName} ({v.countryCode}) — {v.visaType}
-                  </option>
-                ))}
-              </select>
+                onChange={(code) => setSelectedCode(code)}
+                visaCountries={visaCountries}
+                formatPrice={formatPrice}
+                label="Desired Destination Country"
+                variant="header"
+                className="flex-1"
+              />
               <button
                 type="button"
                 onClick={() => setApplyModalOpen(true)}
-                className="rounded-lg bg-[#FCCD03] hover:bg-[#eec100] px-6 py-2.5 text-xs font-extrabold text-[#00026E] cursor-pointer"
+                className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-6 py-3 text-xs font-extrabold text-[#00026E] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Start Visa Application
               </button>
@@ -129,8 +134,13 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
             {/* Click Here Callout */}
             <div className="rounded-xl bg-white border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-base font-extrabold text-[#00026E]">
-                  Click Here to Start your {selectedVisa.countryName} Visa Application
+                <h2 className="text-base font-extrabold text-[#00026E] flex items-center gap-2 flex-wrap">
+                  <CountryFlag
+                    countryCode={selectedVisa.countryCode}
+                    countryName={selectedVisa.countryName}
+                    size="md"
+                  />
+                  <span>Click Here to Start your {selectedVisa.countryName} Visa Application</span>
                 </h2>
                 <p className="text-xs text-slate-600 mt-1">
                   Apply online through {settings.companyName || 'Maliha Travels International (MTI)'} and submit documents to our Banani, Motijheel, or Chattogram Experience Centers.
@@ -139,7 +149,7 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
               <button
                 type="button"
                 onClick={() => setApplyModalOpen(true)}
-                className="rounded-lg bg-[#00026E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                className="mti-cta-sheen rounded-lg bg-[#00026E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
               >
                 Apply Online
               </button>
@@ -151,7 +161,7 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-lg bg-[#F5F7FA] p-3">
                   <span className="text-slate-400 block">Visa Type</span>
-                  <strong className="text-[#00026E]">{selectedVisa.visaType}</strong>
+                  <strong className="text-[#00026E]">{visaCategory || selectedVisa.visaType}</strong>
                 </div>
                 <div className="rounded-lg bg-[#F5F7FA] p-3">
                   <span className="text-slate-400 block">Processing Time</span>

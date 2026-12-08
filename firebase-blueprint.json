@@ -103,6 +103,10 @@
         "checkInDate": { "type": "string", "maxLength": 32 },
         "checkOutDate": { "type": "string", "maxLength": 32 },
         "travelersCount": { "type": "integer" },
+        "passengers": {
+          "type": "array",
+          "description": "Bounded list (max 20) of passenger identity and passport manifest details."
+        },
         "baseAmount": { "type": "number" },
         "markupAmount": { "type": "number" },
         "taxAmount": { "type": "number" },

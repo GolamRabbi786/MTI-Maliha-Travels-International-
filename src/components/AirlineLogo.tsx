@@ -25,7 +25,7 @@ export function AirlineLogo({ code, name, size = 'md', className = '' }: Airline
   const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const meta = findAirlineByCode(cleanCode);
   const paths = getAirlineLogoPaths(cleanCode);
-  const [tier, setTier] = useState<'local' | 'cdn1' | 'cdn2' | 'badge'>(cleanCode ? 'local' : 'badge');
+  const [tier, setTier] = useState<'local' | 'proxy' | 'cdn1' | 'cdn2' | 'badge'>(cleanCode ? 'local' : 'badge');
 
   React.useEffect(() => {
     setTier(cleanCode ? 'local' : 'badge');
@@ -34,11 +34,13 @@ export function AirlineLogo({ code, name, size = 'md', className = '' }: Airline
   const src =
     tier === 'local'
       ? paths.local
-      : tier === 'cdn1'
-        ? paths.cdnPrimary
-        : tier === 'cdn2'
-          ? paths.cdnSecondary
-          : '';
+      : tier === 'proxy'
+        ? `/api/airline-logo/${cleanCode}`
+        : tier === 'cdn1'
+          ? paths.cdnPrimary
+          : tier === 'cdn2'
+            ? paths.cdnSecondary
+            : '';
 
   const showImg = tier !== 'badge' && Boolean(src);
 
@@ -59,7 +61,7 @@ export function AirlineLogo({ code, name, size = 'md', className = '' }: Airline
           referrerPolicy="no-referrer"
           onError={() => {
             setTier((prev) =>
-              prev === 'local' ? 'cdn1' : prev === 'cdn1' ? 'cdn2' : 'badge',
+              prev === 'local' ? 'proxy' : prev === 'proxy' ? 'cdn1' : prev === 'cdn1' ? 'cdn2' : 'badge',
             );
           }}
         />

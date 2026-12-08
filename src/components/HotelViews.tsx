@@ -21,11 +21,17 @@ import { fetchUserTravelers } from '../lib/firestoreService.ts';
 import { computeNightsBetween } from '../lib/travelNormalizers.ts';
 import type {
   Booking,
+  BookingPassenger,
   HotelResult,
   HotelRoomOption,
   Promotion,
   SavedTraveler,
 } from '../lib/types.ts';
+import {
+  buildInitialPassengerList,
+  PassengerManifestForm,
+  validatePassengerManifest,
+} from './PassengerManifestForm.tsx';
 import { HotelDestinationCombobox, TravelDatePicker } from './SearchControls.tsx';
 import { AviationLoader } from './BrandEmblems.tsx';
 import type { HotelSearchParams } from './HomeStorefront.tsx';
@@ -838,7 +844,16 @@ export function HotelCheckoutView({
 }: HotelCheckoutViewProps) {
   const { firebaseUser, userProfile, settings, promotions, formatPrice } = useAuth();
   const [savedTravelers, setSavedTravelers] = useState<SavedTraveler[]>([]);
-  const [guestName, setGuestName] = useState(userProfile?.displayName || '');
+  const totalGuests = Math.max(1, searchParams.adults + searchParams.children);
+  const [passengers, setPassengers] = useState<BookingPassenger[]>(() =>
+    buildInitialPassengerList({
+      count: totalGuests,
+      adults: searchParams.adults,
+      children: searchParams.children,
+      userProfile,
+      fallbackEmailName: firebaseUser?.displayName || firebaseUser?.email?.split('@')[0],
+    }),
+  );
   const [guestEmail, setGuestEmail] = useState(userProfile?.email || firebaseUser?.email || '');
   const [guestPhone, setGuestPhone] = useState(userProfile?.phone || '');
   const [specialRequests, setSpecialRequests] = useState('Non-smoking room, High floor if available');
@@ -854,12 +869,28 @@ export function HotelCheckoutView({
   }, [firebaseUser]);
 
   useEffect(() => {
-    if (!guestName && userProfile?.displayName) setGuestName(userProfile.displayName);
+    setPassengers((prev) => {
+      if (prev.length === 0) return prev;
+      const p0 = prev[0];
+      if (p0.firstName && p0.passportNumber) return prev;
+      const next0: BookingPassenger = {
+        ...p0,
+        firstName: p0.firstName || userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '',
+        lastName: p0.lastName || userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '',
+        dob: p0.dob || userProfile?.dob || '',
+        gender: p0.gender || userProfile?.gender || 'Male',
+        nationality: p0.nationality || userProfile?.nationality || 'Bangladesh',
+        passportNumber: p0.passportNumber || userProfile?.passportNumber || '',
+        passportExpiry: p0.passportExpiry || userProfile?.passportExpiry || '',
+        passportCountry: p0.passportCountry || userProfile?.passportCountry || 'Bangladesh',
+      };
+      return [next0, ...prev.slice(1)];
+    });
     if (!guestEmail && (userProfile?.email || firebaseUser?.email)) {
       setGuestEmail(userProfile?.email || firebaseUser?.email || '');
     }
     if (!guestPhone && userProfile?.phone) setGuestPhone(userProfile.phone);
-  }, [userProfile, firebaseUser, guestName, guestEmail, guestPhone]);
+  }, [userProfile, firebaseUser, guestEmail, guestPhone]);
 
   const nights = hotel.nights || computeNightsBetween(searchParams.checkInDate, searchParams.checkOutDate);
   const unitStayBase = selectedRooms.reduce(
@@ -912,9 +943,20 @@ export function HotelCheckoutView({
 
   const handleContinue = (e: React.FormEvent) => {
     e.preventDefault();
+    const manifestErr = validatePassengerManifest(passengers, {
+      requireDob: false,
+      requirePassport: false,
+      travelDate: searchParams.checkInDate,
+    });
+    if (manifestErr) {
+      setError(manifestErr);
+      return;
+    }
+    const lead = passengers[0];
+    const resolvedGuestName = `${lead.title} ${lead.firstName} ${lead.lastName}`.trim();
     const travelers = Math.max(1, searchParams.adults + searchParams.children);
     const check = validateBookingInput({
-      customerName: guestName,
+      customerName: resolvedGuestName,
       customerEmail: guestEmail,
       checkInDate: searchParams.checkInDate,
       travelersCount: travelers,
@@ -928,7 +970,7 @@ export function HotelCheckoutView({
     onProceedToPayment({
       bookingRef: generateBookingRef(),
       userId: firebaseUser?.uid || 'guest',
-      customerName: guestName.trim(),
+      customerName: resolvedGuestName,
       customerEmail: guestEmail.trim(),
       customerPhone: guestPhone.trim(),
       bookingType: 'hotel',
@@ -938,6 +980,7 @@ export function HotelCheckoutView({
       checkInDate: searchParams.checkInDate,
       checkOutDate: searchParams.checkOutDate,
       travelersCount: Math.max(1, searchParams.adults + searchParams.children),
+      passengers,
       baseAmount: pricing.baseAmount,
       markupAmount: pricing.markupAmount,
       taxAmount: pricing.taxAmount,
@@ -969,52 +1012,51 @@ export function HotelCheckoutView({
               </p>
             </div>
 
-            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-[#00026E]">Primary Guest Details</h3>
-                {savedTravelers.length > 0 && (
-                  <select
-                    onChange={(e) => {
-                      const t = savedTravelers.find((x) => x.id === e.target.value);
-                      if (t) setGuestName(`${t.title} ${t.firstName} ${t.lastName}`);
-                    }}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
-                    defaultValue=""
-                  >
-                    <option value="">Select Saved Guest</option>
-                    {savedTravelers.map((t) => (
-                      <option key={t.id} value={t.id}>{t.title} {t.firstName} {t.lastName}</option>
-                    ))}
-                  </select>
-                )}
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#00026E]">
+                  Guest Identity &amp; Check-in Details ({passengers.length} {passengers.length === 1 ? 'Guest' : 'Guests'})
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Passport or NID details help verify hotel check-in smoothly.
+                </p>
               </div>
 
               {error && <div className="rounded bg-rose-50 p-2 text-xs text-rose-700">{error}</div>}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="Guest Full Name"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-                <input
-                  type="email"
-                  required
-                  value={guestEmail}
-                  onChange={(e) => setGuestEmail(e.target.value)}
-                  placeholder="Confirmation Email"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  value={guestPhone}
-                  onChange={(e) => setGuestPhone(e.target.value)}
-                  placeholder="Phone Number"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm sm:col-span-2"
-                />
+              <PassengerManifestForm
+                passengers={passengers}
+                onChange={setPassengers}
+                savedTravelers={savedTravelers}
+                travelDate={searchParams.checkInDate}
+                requireDob={false}
+                requirePassport={false}
+                showFlightPreferences={false}
+                compact
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    placeholder="Confirmation Email"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    placeholder="+880 1XXX-XXXXXX"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
 
               <div>

@@ -37,9 +37,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'abubokkor3.1416@gmail.com' ||
-        request.auth.token.email == 'mdharunorroshid2000786@gmail.com'
+      return isVerified() && request.auth.token.email is string && (
+        request.auth.token.email.lower() == 'abubokkor3.1416@gmail.com' ||
+        request.auth.token.email.lower() == 'mdharunorroshid2000786@gmail.com' ||
+        request.auth.token.email.lower() == 'golamrabbiofficial786@gmail.com'
       );
     }
 
@@ -167,6 +168,29 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBookingPassenger(p) {
+      return p is map
+        && p.keys().hasAll(['title', 'paxType', 'firstName', 'lastName'])
+        && p.keys().hasOnly([
+          'title', 'paxType', 'firstName', 'lastName', 'dob', 'gender',
+          'nationality', 'passportNumber', 'passportExpiry', 'passportCountry',
+          'frequentFlyer', 'mealPreference', 'seatPreference'
+        ])
+        && p.title in ['MR.', 'MS.', 'MRS.', 'MSTR.', 'MISS']
+        && p.paxType in ['ADULT', 'CHILD', 'INFANT']
+        && p.firstName is string && p.firstName.size() >= 1 && p.firstName.size() <= 80
+        && p.lastName is string && p.lastName.size() >= 1 && p.lastName.size() <= 80
+        && (!('dob' in p) || (p.dob is string && p.dob.size() <= 32))
+        && (!('gender' in p) || (p.gender is string && p.gender.size() <= 24))
+        && (!('nationality' in p) || (p.nationality is string && p.nationality.size() <= 80))
+        && (!('passportNumber' in p) || (p.passportNumber is string && p.passportNumber.size() <= 40))
+        && (!('passportExpiry' in p) || (p.passportExpiry is string && p.passportExpiry.size() <= 32))
+        && (!('passportCountry' in p) || (p.passportCountry is string && p.passportCountry.size() <= 80))
+        && (!('frequentFlyer' in p) || (p.frequentFlyer is string && p.frequentFlyer.size() <= 60))
+        && (!('mealPreference' in p) || (p.mealPreference is string && p.mealPreference.size() <= 40))
+        && (!('seatPreference' in p) || (p.seatPreference is string && p.seatPreference.size() <= 40));
+    }
+
     function isValidBooking(data) {
       return data.keys().hasAll([
           'id', 'bookingRef', 'userId', 'customerName', 'customerEmail',
@@ -177,7 +201,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'bookingRef', 'userId', 'customerName', 'customerEmail', 'customerPhone',
           'bookingType', 'title', 'subtitle', 'origin', 'destination',
-          'checkInDate', 'checkOutDate', 'travelersCount',
+          'checkInDate', 'checkOutDate', 'travelersCount', 'passengers',
           'baseAmount', 'markupAmount', 'taxAmount', 'discountAmount', 'totalAmount', 'currency',
           'provider', 'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
           'ticketDeliveryStatus', 'ticketDeliveredAt', 'promoCode', 'paymentMethod', 'addonsSummary',
@@ -197,6 +221,7 @@ service cloud.firestore {
         && data.checkInDate is string && data.checkInDate.size() >= 4 && data.checkInDate.size() <= 32
         && (!('checkOutDate' in data) || (data.checkOutDate is string && data.checkOutDate.size() <= 32))
         && data.travelersCount is int && data.travelersCount >= 1 && data.travelersCount <= 20
+        && (!('passengers' in data) || (data.passengers is list && data.passengers.size() <= 20 && (data.passengers.size() == 0 || isValidBookingPassenger(data.passengers[0]))))
         && data.baseAmount is number && data.baseAmount >= 0 && data.baseAmount <= 100000000
         && data.markupAmount is number && data.markupAmount >= 0 && data.markupAmount <= 50000000
         && data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 50000000

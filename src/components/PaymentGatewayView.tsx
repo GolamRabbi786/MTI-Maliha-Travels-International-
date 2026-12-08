@@ -81,7 +81,7 @@ export function PaymentGatewayView({
   onRequireAuth,
   onDone,
 }: PaymentGatewayViewProps) {
-  const { firebaseUser, isStaffOrAdmin, formatPrice, settings, promotions } = useAuth();
+  const { firebaseUser, isManager, isStaffOrAdmin, formatPrice, settings, promotions } = useAuth();
   const target = booking ?? draftBooking;
 
   const availableMethods = useMemo(() => {
@@ -279,8 +279,8 @@ export function PaymentGatewayView({
           totalAmount: computedPayable,
           paymentMethod: methodLabel,
           notes: `${draftBooking.notes || ''} | ${methodLabel} (${paymentNote})`.trim(),
-          status: isStaffOrAdmin ? 'confirmed' : 'pending',
-          paymentStatus: isStaffOrAdmin ? 'paid' : 'unpaid',
+          status: isManager ? 'confirmed' : 'pending',
+          paymentStatus: isManager ? 'paid' : 'unpaid',
         };
         const id = await createBookingDoc(payload);
         persisted = {

@@ -161,8 +161,10 @@ function MTIAppShell() {
 
   // Tour & Visa State
   const [tourQuery, setTourQuery] = useState('');
+  const [tourCategory, setTourCategory] = useState('all');
   const [selectedTour, setSelectedTour] = useState<TravelPackage | null>(null);
   const [selectedVisaCode, setSelectedVisaCode] = useState('MY');
+  const [selectedVisaType, setSelectedVisaType] = useState('');
 
   // Payment State
   const [paymentBooking, setPaymentBooking] = useState<Booking | undefined>(undefined);
@@ -348,16 +350,18 @@ function MTIAppShell() {
               onTabChange={setHomeServiceTab}
               onSearchFlights={runFlightSearch}
               onSearchHotels={runHotelSearch}
-              onSearchTours={(dest) => {
+              onSearchTours={(dest, category) => {
                 setTourQuery(dest);
+                setTourCategory(category || 'all');
                 navigate('tours');
               }}
               onSelectTour={(pkg) => {
                 setSelectedTour(pkg);
                 navigate('tour_details');
               }}
-              onSelectVisaCountry={(code) => {
+              onSelectVisaCountry={(code, visaType) => {
                 setSelectedVisaCode(code);
+                setSelectedVisaType(visaType || '');
                 navigate('visa');
               }}
               onNavigate={(r) => navigate(r)}
@@ -455,6 +459,7 @@ function MTIAppShell() {
           {route === 'tours' && (
             <TourResultsView
               initialQuery={tourQuery}
+              initialCategory={tourCategory}
               onSelectTour={(pkg) => {
                 setSelectedTour(pkg);
                 navigate('tour_details');
@@ -485,6 +490,7 @@ function MTIAppShell() {
           {route === 'visa' && (
             <VisaView
               initialCountryCode={selectedVisaCode}
+              initialVisaType={selectedVisaType}
               onRequireAuth={() => {
                 setAuthMode('signin');
                 setAuthModalOpen(true);

@@ -170,11 +170,10 @@ export function AdminDashboard() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [inviteForm, setInviteForm] = useState({
     email: '',
-    fullName: '',
+    displayName: '',
     role: 'staff' as 'staff' | 'manager',
     department: '',
     active: true,
-    notes: '',
   });
 
   const [apiReport, setApiReport] = useState<{
@@ -3074,11 +3073,10 @@ export function AdminDashboard() {
                     const key = await saveStaffInviteAdmin(inviteForm);
                     setInviteForm({
                       email: '',
-                      fullName: '',
+                      displayName: '',
                       role: 'staff',
                       department: '',
                       active: true,
-                      notes: '',
                     });
                     await loadAll();
                     setNotice(`Provisioned ${inviteForm.role} account invite for ${key}.`);
@@ -3106,8 +3104,8 @@ export function AdminDashboard() {
                   <input
                     type="text"
                     required
-                    value={inviteForm.fullName}
-                    onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })}
+                    value={inviteForm.displayName}
+                    onChange={(e) => setInviteForm({ ...inviteForm, displayName: e.target.value })}
                     placeholder="Ayesha Rahman"
                     className="w-full rounded border border-slate-200 px-3 py-2 bg-white"
                   />
@@ -3127,6 +3125,7 @@ export function AdminDashboard() {
                   <label className="block font-semibold text-slate-600 mb-1">Branch / Dept</label>
                   <input
                     type="text"
+                    maxLength={80}
                     value={inviteForm.department}
                     onChange={(e) => setInviteForm({ ...inviteForm, department: e.target.value })}
                     placeholder="Dhaka GDS Desk"
@@ -3161,7 +3160,7 @@ export function AdminDashboard() {
                         <tr key={inv.id}>
                           <td className="p-2.5 font-mono font-bold text-[#00026E]">{inv.email}</td>
                           <td className="p-2.5">
-                            <p className="font-bold text-slate-900">{inv.fullName}</p>
+                            <p className="font-bold text-slate-900">{inv.displayName}</p>
                             {inv.department && <p className="text-[11px] text-slate-500">{inv.department}</p>}
                           </td>
                           <td className="p-2.5">
@@ -3177,11 +3176,10 @@ export function AdminDashboard() {
                               onClick={() =>
                                 void saveStaffInviteAdmin({
                                   email: inv.email,
-                                  fullName: inv.fullName,
+                                  displayName: inv.displayName,
                                   role: inv.role,
                                   department: inv.department,
                                   active: !inv.active,
-                                  notes: inv.notes,
                                 }).then(loadAll)
                               }
                               className={`px-2 py-0.5 rounded font-bold cursor-pointer ${

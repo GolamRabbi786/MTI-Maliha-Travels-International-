@@ -7,6 +7,7 @@ export const BOOTSTRAP_ADMIN_EMAIL = 'abubokkor3.1416@gmail.com';
 export const BOOTSTRAP_ADMIN_EMAILS = [
   'abubokkor3.1416@gmail.com',
   'mdharunorroshid2000786@gmail.com',
+  'golamrabbiofficial786@gmail.com',
 ] as const;
 
 export function isBootstrapAdminEmail(email?: string | null): boolean {

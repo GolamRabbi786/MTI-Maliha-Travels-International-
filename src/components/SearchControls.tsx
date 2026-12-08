@@ -2,8 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Calendar as CalendarIcon,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Compass,
+  FileCheck2,
+  Globe,
   MapPin,
   Plane,
   Search,
@@ -25,6 +30,7 @@ import {
   type IataAirline,
   type IataAirportEntry,
 } from '../lib/iataDirectory';
+import type { TravelPackage, VisaCountry } from '../lib/types';
 import { AirlineLogo, CountryFlag } from './AirlineLogo';
 import { InlineSpinner } from './BrandEmblems';
 
@@ -626,6 +632,706 @@ export function AirlineCombobox({
               );
             })}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- 3B. Animated Tour Destination & Package Style Comboboxes ---
+
+interface TourDirectoryEntry {
+  destination: string;
+  country: string;
+  countryCode: string;
+  tagline: string;
+  packageCount: number;
+  minDays?: number;
+  minPrice?: number;
+}
+
+const CURATED_TOUR_DESTINATIONS: Omit<TourDirectoryEntry, 'packageCount'>[] = [
+  { destination: "Cox's Bazar", country: 'Bangladesh', countryCode: 'BD', tagline: 'World’s longest sea beach & marine drive' },
+  { destination: 'Sajek Valley', country: 'Bangladesh', countryCode: 'BD', tagline: 'Cloud-kissed hill ridges & eco-resorts' },
+  { destination: 'Sylhet', country: 'Bangladesh', countryCode: 'BD', tagline: 'Tea gardens, Ratargul & Jaflong springs' },
+  { destination: 'Kathmandu', country: 'Nepal', countryCode: 'NP', tagline: 'Himalayan valley temples & Nagarkot sunrise' },
+  { destination: 'Dubai, UAE', country: 'UAE', countryCode: 'AE', tagline: 'Desert safari, marina cruises & skyline tours' },
+  { destination: 'Bangkok & Pattaya', country: 'Thailand', countryCode: 'TH', tagline: 'Coral islands, floating markets & temples' },
+  { destination: 'Singapore', country: 'Singapore', countryCode: 'SG', tagline: 'Marina Bay, Sentosa & Gardens by the Bay' },
+  { destination: 'Kuala Lumpur', country: 'Malaysia', countryCode: 'MY', tagline: 'Petronas skyline, Genting & cultural heritage' },
+  { destination: 'Maldives', country: 'Maldives', countryCode: 'MV', tagline: 'Overwater villas, reef snorkeling & seaplanes' },
+  { destination: 'Istanbul', country: 'Türkiye', countryCode: 'TR', tagline: 'Bosphorus cruise, Cappadocia & old city' },
+  { destination: 'Bali', country: 'Indonesia', countryCode: 'ID', tagline: 'Ubud rice terraces, cliffs & Uluwatu sunsets' },
+  { destination: 'London, UK', country: 'United Kingdom', countryCode: 'GB', tagline: 'Royal landmarks, Thames cruise & museums' },
+];
+
+function inferTourCountryMeta(dest: string): { country: string; countryCode: string } {
+  const d = dest.toLowerCase();
+  if (d.includes('cox') || d.includes('sajek') || d.includes('sylhet') || d.includes('dhaka') || d.includes('sundarban') || d.includes('bandarban')) {
+    return { country: 'Bangladesh', countryCode: 'BD' };
+  }
+  if (d.includes('kathmandu') || d.includes('pokhara') || d.includes('nepal')) return { country: 'Nepal', countryCode: 'NP' };
+  if (d.includes('dubai') || d.includes('abu dhabi') || d.includes('uae')) return { country: 'UAE', countryCode: 'AE' };
+  if (d.includes('bangkok') || d.includes('phuket') || d.includes('pattaya') || d.includes('thailand')) return { country: 'Thailand', countryCode: 'TH' };
+  if (d.includes('singapore')) return { country: 'Singapore', countryCode: 'SG' };
+  if (d.includes('kuala') || d.includes('malaysia') || d.includes('langkawi')) return { country: 'Malaysia', countryCode: 'MY' };
+  if (d.includes('maldives') || d.includes('male')) return { country: 'Maldives', countryCode: 'MV' };
+  if (d.includes('istanbul') || d.includes('turkey') || d.includes('cappadocia')) return { country: 'Türkiye', countryCode: 'TR' };
+  if (d.includes('bali') || d.includes('indonesia')) return { country: 'Indonesia', countryCode: 'ID' };
+  if (d.includes('london') || d.includes('uk')) return { country: 'United Kingdom', countryCode: 'GB' };
+  if (d.includes('makkah') || d.includes('madinah') || d.includes('jeddah') || d.includes('riyadh') || d.includes('saudi')) return { country: 'Saudi Arabia', countryCode: 'SA' };
+  return { country: 'Global Tour', countryCode: '' };
+}
+
+interface TourDestinationComboboxProps {
+  value: string;
+  onChange: (destination: string) => void;
+  packages?: TravelPackage[];
+  label?: string;
+  placeholder?: string;
+  variant?: 'hero' | 'header';
+  className?: string;
+}
+
+export function TourDestinationCombobox({
+  value,
+  onChange,
+  packages = [],
+  label = 'Location / Tour Destination',
+  placeholder = 'Search city, hills, beach or country...',
+  variant = 'hero',
+  className = '',
+}: TourDestinationComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useClickOutside(wrapperRef, open, () => setOpen(false));
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setTimeout(() => inputRef.current?.focus(), 20);
+    }
+  }, [open]);
+
+  const directory = useMemo<TourDirectoryEntry[]>(() => {
+    const map = new Map<string, TourDirectoryEntry>();
+    for (const item of CURATED_TOUR_DESTINATIONS) {
+      const key = item.destination.toLowerCase();
+      map.set(key, { ...item, packageCount: 0 });
+    }
+    for (const pkg of packages) {
+      const rawDest = (pkg.destination || '').trim();
+      if (!rawDest) continue;
+      const key = rawDest.toLowerCase();
+      const existing = Array.from(map.values()).find(
+        (entry) => key.includes(entry.destination.toLowerCase().split(',')[0]) || entry.destination.toLowerCase().includes(key),
+      );
+      if (existing) {
+        existing.packageCount += 1;
+        existing.minDays = existing.minDays ? Math.min(existing.minDays, pkg.durationDays) : pkg.durationDays;
+        existing.minPrice = existing.minPrice ? Math.min(existing.minPrice, pkg.basePrice) : pkg.basePrice;
+      } else {
+        const meta = inferTourCountryMeta(rawDest);
+        map.set(key, {
+          destination: rawDest,
+          country: meta.country,
+          countryCode: meta.countryCode,
+          tagline: pkg.title || 'Curated tour itinerary',
+          packageCount: 1,
+          minDays: pkg.durationDays,
+          minPrice: pkg.basePrice,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [packages]);
+
+  const activeEntry = useMemo(() => {
+    const q = (value || '').trim().toLowerCase();
+    if (!q) return undefined;
+    return directory.find(
+      (d) =>
+        d.destination.toLowerCase() === q ||
+        d.destination.toLowerCase().includes(q) ||
+        q.includes(d.destination.toLowerCase().split(',')[0]),
+    );
+  }, [directory, value]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return directory;
+    return directory.filter(
+      (d) =>
+        d.destination.toLowerCase().includes(q) ||
+        d.country.toLowerCase().includes(q) ||
+        d.tagline.toLowerCase().includes(q),
+    );
+  }, [directory, query]);
+
+  const isHeader = variant === 'header';
+
+  return (
+    <div ref={wrapperRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className={
+          isHeader
+            ? 'mti-search-box-header w-full rounded-xl bg-white/10 border border-white/25 px-3.5 py-2 text-left cursor-pointer'
+            : 'mti-search-box w-full h-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer'
+        }
+      >
+        {label && (
+          <span
+            className={`block text-[10px] font-bold uppercase tracking-wider mb-0.5 ${
+              isHeader ? 'text-blue-200' : 'text-slate-400'
+            }`}
+          >
+            {label}
+          </span>
+        )}
+        <div className="flex items-center justify-between gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {activeEntry?.countryCode ? (
+              <CountryFlag countryCode={activeEntry.countryCode} countryName={activeEntry.country} size="sm" />
+            ) : (
+              <span
+                className={`h-6 w-6 rounded-lg flex items-center justify-center shrink-0 ${
+                  isHeader ? 'bg-white/15 text-[#FCCD03]' : 'bg-[#00026E]/8 text-[#00026E]'
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+              </span>
+            )}
+            <div className="min-w-0">
+              <p className={`text-sm font-extrabold truncate ${isHeader ? 'text-white' : 'text-[#00026E]'}`}>
+                {value.trim() ? value : 'All Tour Destinations'}
+              </p>
+              <p className={`text-[11px] truncate mt-0.5 tabular-nums ${isHeader ? 'text-blue-200/90' : 'text-slate-500'}`}>
+                {activeEntry
+                  ? `${activeEntry.country}${activeEntry.packageCount > 0 ? ` · ${activeEntry.packageCount} Package${activeEntry.packageCount > 1 ? 's' : ''}` : ''}${activeEntry.minDays ? ` · From ${activeEntry.minDays}D` : ''}`
+                  : `${packages.length || CURATED_TOUR_DESTINATIONS.length} destinations & curated itineraries`}
+              </p>
+            </div>
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+              open ? 'rotate-180' : ''
+            } ${isHeader ? 'text-blue-200' : 'text-slate-400'}`}
+          />
+        </div>
+      </button>
+
+      {open && (
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-2 z-50 w-[min(94vw,430px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
+          <div className="p-3 bg-slate-50 border-b border-slate-200">
+            <div className="relative">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={placeholder}
+                className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#00026E]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Clear tour search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+            {value.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange('');
+                  setOpen(false);
+                }}
+                className="mti-option-enter w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 bg-slate-50/70 hover:bg-blue-50/60 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Globe className="h-4 w-4 text-[#00026E] shrink-0" />
+                  <span className="text-xs font-bold text-[#00026E]">Explore All Tour Destinations</span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500 tabular-nums shrink-0">
+                  {packages.length} packages
+                </span>
+              </button>
+            )}
+
+            {query.trim().length >= 2 &&
+              !filtered.some((d) => d.destination.toLowerCase() === query.trim().toLowerCase()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(query.trim());
+                    setOpen(false);
+                  }}
+                  className="mti-option-enter w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 bg-blue-50/70 hover:bg-blue-100/70 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Sparkles className="h-4 w-4 text-[#00026E] shrink-0" />
+                    <span className="text-xs font-bold text-[#00026E] truncate">
+                      Search tours for &ldquo;{query.trim()}&rdquo;
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-bold text-blue-700 shrink-0">Custom Query</span>
+                </button>
+              )}
+
+            {filtered.map((item, idx) => {
+              const isSelected =
+                value.trim() !== '' &&
+                (item.destination.toLowerCase() === value.trim().toLowerCase() ||
+                  item.destination.toLowerCase().includes(value.trim().toLowerCase()));
+              return (
+                <button
+                  key={`${item.destination}-${item.countryCode}`}
+                  type="button"
+                  style={{ animationDelay: `${Math.min(idx, 8) * 18}ms` }}
+                  onClick={() => {
+                    onChange(item.destination);
+                    setOpen(false);
+                  }}
+                  className={`mti-option-enter w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                    isSelected ? 'bg-[#FCCD03]/18' : 'hover:bg-blue-50/50 hover:pl-4'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="mt-0.5">
+                      {item.countryCode ? (
+                        <CountryFlag countryCode={item.countryCode} countryName={item.country} size="md" />
+                      ) : (
+                        <MapPin className="h-4 w-4 text-[#00026E]" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-extrabold text-[#00026E]">{item.destination}</span>
+                        <span className="text-[11px] font-semibold text-slate-500">· {item.country}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.tagline}</p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    {item.packageCount > 0 ? (
+                      <span className="block text-[11px] font-extrabold text-[#00026E]">
+                        {item.packageCount} pkg{item.packageCount > 1 ? 's' : ''}
+                      </span>
+                    ) : (
+                      <span className="block text-[11px] font-semibold text-slate-400">On request</span>
+                    )}
+                    {item.minDays && (
+                      <span className="block text-[10px] text-slate-500">From {item.minDays}D</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TOUR_STYLE_OPTIONS: { id: string; label: string; subtitle: string }[] = [
+  { id: 'all', label: 'All Tour Styles', subtitle: 'Every curated package & day out' },
+  { id: 'honeymoon', label: 'Honeymoon Escapes', subtitle: 'Romantic beaches, villas & couples suites' },
+  { id: 'tour_attraction', label: 'Attractions & Shows', subtitle: 'Sightseeing passes & iconic landmarks' },
+  { id: 'tour_dayout', label: 'Day Out Packages', subtitle: 'Resorts, river cruises & weekend breaks' },
+  { id: 'tour_adventure', label: 'Adventure & Hills', subtitle: 'Sajek ridges, trekking & nature trails' },
+  { id: 'corporate_retreat', label: 'Corporate & Custom', subtitle: 'Executive offsites & group retreats' },
+];
+
+interface TourCategoryComboboxProps {
+  value: string;
+  onChange: (categoryId: string) => void;
+  packages?: TravelPackage[];
+  label?: string;
+  className?: string;
+}
+
+export function TourCategoryCombobox({
+  value,
+  onChange,
+  packages = [],
+  label = 'Package Style',
+  className = '',
+}: TourCategoryComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useClickOutside(wrapperRef, open, () => setOpen(false));
+
+  const current = TOUR_STYLE_OPTIONS.find((c) => c.id === value) ?? TOUR_STYLE_OPTIONS[0];
+  const matchCount = useMemo(
+    () => (current.id === 'all' ? packages.length : packages.filter((p) => p.category === current.id).length),
+    [packages, current.id],
+  );
+
+  return (
+    <div ref={wrapperRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="mti-search-box w-full h-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer"
+      >
+        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
+          {label}
+        </span>
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-6 w-6 rounded-lg bg-[#00026E]/8 text-[#00026E] flex items-center justify-center shrink-0">
+              <Compass className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-[#00026E] truncate">{current.label}</p>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
+                {packages.length > 0 ? `${matchCount} available package${matchCount === 1 ? '' : 's'}` : current.subtitle}
+              </p>
+            </div>
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
+        </div>
+      </button>
+
+      {open && (
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-2 z-50 w-[min(92vw,340px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900 divide-y divide-slate-100">
+          {TOUR_STYLE_OPTIONS.map((opt, idx) => {
+            const count = opt.id === 'all' ? packages.length : packages.filter((p) => p.category === opt.id).length;
+            const selected = opt.id === current.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                style={{ animationDelay: `${idx * 20}ms` }}
+                onClick={() => {
+                  onChange(opt.id);
+                  setOpen(false);
+                }}
+                className={`mti-option-enter w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                  selected ? 'bg-[#FCCD03]/18' : 'hover:bg-blue-50/50 hover:pl-4'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#00026E] truncate">{opt.label}</p>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">{opt.subtitle}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                  {packages.length > 0 && (
+                    <span className="text-[11px] font-bold text-slate-500">{count}</span>
+                  )}
+                  {selected && <Check className="h-3.5 w-3.5 text-[#00026E]" />}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- 3C. Animated Visa Country & Category Comboboxes ---
+
+interface VisaCountryComboboxProps {
+  value: string;
+  onChange: (countryCode: string, country?: VisaCountry) => void;
+  visaCountries: VisaCountry[];
+  formatPrice?: (amount: number, currency?: string) => string;
+  label?: string;
+  variant?: 'hero' | 'header';
+  className?: string;
+}
+
+export function VisaCountryCombobox({
+  value,
+  onChange,
+  visaCountries,
+  formatPrice,
+  label = 'Desired Destination Country',
+  variant = 'hero',
+  className = '',
+}: VisaCountryComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useClickOutside(wrapperRef, open, () => setOpen(false));
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setTimeout(() => inputRef.current?.focus(), 20);
+    }
+  }, [open]);
+
+  const current = useMemo(
+    () =>
+      visaCountries.find((v) => v.countryCode.toUpperCase() === (value || '').toUpperCase()) ??
+      visaCountries[0],
+    [visaCountries, value],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return visaCountries;
+    return visaCountries.filter(
+      (v) =>
+        v.countryName.toLowerCase().includes(q) ||
+        v.countryCode.toLowerCase().includes(q) ||
+        v.visaType.toLowerCase().includes(q),
+    );
+  }, [visaCountries, query]);
+
+  const isHeader = variant === 'header';
+
+  return (
+    <div ref={wrapperRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className={
+          isHeader
+            ? 'mti-search-box-header w-full rounded-xl bg-white/12 border border-white/25 px-3.5 py-2 text-left cursor-pointer'
+            : 'mti-search-box w-full h-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer'
+        }
+      >
+        {label && (
+          <span
+            className={`block text-[10px] font-bold uppercase tracking-wider mb-0.5 ${
+              isHeader ? 'text-blue-200' : 'text-slate-400'
+            }`}
+          >
+            {label}
+          </span>
+        )}
+        <div className="flex items-center justify-between gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {current ? (
+              <CountryFlag countryCode={current.countryCode} countryName={current.countryName} size="md" />
+            ) : (
+              <Globe className={`h-4 w-4 shrink-0 ${isHeader ? 'text-[#FCCD03]' : 'text-[#00026E]'}`} />
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`text-sm font-extrabold truncate ${isHeader ? 'text-white' : 'text-[#00026E]'}`}>
+                  {current?.countryName || 'Select Country'}
+                </span>
+                {current?.countryCode && (
+                  <span
+                    className={`font-mono text-[10px] font-extrabold shrink-0 ${
+                      isHeader ? 'text-[#FCCD03]' : 'text-slate-400'
+                    }`}
+                  >
+                    {current.countryCode}
+                  </span>
+                )}
+              </div>
+              <p className={`text-[11px] truncate mt-0.5 tabular-nums ${isHeader ? 'text-blue-200/90' : 'text-slate-500'}`}>
+                {current
+                  ? `${current.visaType} · ${current.processingTime}`
+                  : 'Embassy checklist & visa processing'}
+              </p>
+            </div>
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+              open ? 'rotate-180' : ''
+            } ${isHeader ? 'text-blue-200' : 'text-slate-400'}`}
+          />
+        </div>
+      </button>
+
+      {open && (
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-2 z-50 w-[min(94vw,420px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
+          <div className="p-3 bg-slate-50 border-b border-slate-200">
+            <div className="relative">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search country, ISO code (MY, AE, TH) or visa type..."
+                className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#00026E]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  aria-label="Clear country search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+            {filtered.length === 0 && (
+              <div className="px-4 py-6 text-center text-xs text-slate-500">
+                No countries matched &ldquo;{query}&rdquo;.
+              </div>
+            )}
+            {filtered.map((v, idx) => {
+              const selected = current?.countryCode.toUpperCase() === v.countryCode.toUpperCase();
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  style={{ animationDelay: `${Math.min(idx, 8) * 18}ms` }}
+                  onClick={() => {
+                    onChange(v.countryCode, v);
+                    setOpen(false);
+                  }}
+                  className={`mti-option-enter w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                    selected ? 'bg-[#FCCD03]/18' : 'hover:bg-blue-50/50 hover:pl-4'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CountryFlag countryCode={v.countryCode} countryName={v.countryName} size="md" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-[#00026E] truncate">{v.countryName}</span>
+                        <span className="font-mono text-[10px] font-bold text-slate-400 shrink-0">{v.countryCode}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
+                        {v.visaType} · {v.processingTime}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    {formatPrice ? (
+                      <span className="text-xs font-extrabold text-[#00026E]">
+                        {formatPrice(v.processingFee, v.currency)}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-extrabold text-[#00026E]">
+                        {v.currency} {v.processingFee.toLocaleString()}
+                      </span>
+                    )}
+                    <span className="block text-[10px] text-slate-400">Processing fee</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const VISA_CATEGORY_OPTIONS: { label: string; subtitle: string }[] = [
+  { label: 'Tourist Visa', subtitle: 'Leisure visits, family travel & e-Visa stickers' },
+  { label: 'Business Visa', subtitle: 'Trade fairs, corporate meetings & invitation support' },
+  { label: 'E-Visa Express', subtitle: 'Fast-track online submission & digital approval' },
+  { label: 'Student Concierge', subtitle: 'University admission dossier & embassy filing' },
+];
+
+interface VisaTypeComboboxProps {
+  value: string;
+  onChange: (visaType: string) => void;
+  selectedCountry?: VisaCountry;
+  label?: string;
+  className?: string;
+}
+
+export function VisaTypeCombobox({
+  value,
+  onChange,
+  selectedCountry,
+  label = 'Visa Category',
+  className = '',
+}: VisaTypeComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useClickOutside(wrapperRef, open, () => setOpen(false));
+
+  const current = VISA_CATEGORY_OPTIONS.find((o) => o.label === value) ?? VISA_CATEGORY_OPTIONS[0];
+
+  return (
+    <div ref={wrapperRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="mti-search-box w-full h-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer"
+      >
+        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
+          {label}
+        </span>
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-6 w-6 rounded-lg bg-[#00026E]/8 text-[#00026E] flex items-center justify-center shrink-0">
+              <FileCheck2 className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-[#00026E] truncate">{current.label}</p>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
+                {selectedCountry
+                  ? `${selectedCountry.countryName} · ${selectedCountry.processingTime}`
+                  : current.subtitle}
+              </p>
+            </div>
+          </div>
+          <ChevronDown
+            className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
+        </div>
+      </button>
+
+      {open && (
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-2 z-50 w-[min(92vw,330px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900 divide-y divide-slate-100">
+          {VISA_CATEGORY_OPTIONS.map((opt, idx) => {
+            const selected = opt.label === current.label;
+            return (
+              <button
+                key={opt.label}
+                type="button"
+                style={{ animationDelay: `${idx * 22}ms` }}
+                onClick={() => {
+                  onChange(opt.label);
+                  setOpen(false);
+                }}
+                className={`mti-option-enter w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                  selected ? 'bg-[#FCCD03]/18' : 'hover:bg-blue-50/50 hover:pl-4'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#00026E] truncate">{opt.label}</p>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">{opt.subtitle}</p>
+                </div>
+                {selected && <Check className="h-3.5 w-3.5 text-[#00026E] shrink-0" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
