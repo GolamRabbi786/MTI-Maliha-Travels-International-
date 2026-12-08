@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Ops",
+  "description": "Full-stack corporate travel booking and business operations platform with live flight and hotel search, Firestore persistence, role-based access control, and an executive admin console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

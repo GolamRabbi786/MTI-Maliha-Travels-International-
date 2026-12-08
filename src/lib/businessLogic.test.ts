@@ -1,0 +1,595 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateBookingPricing,
+  calculatePromoDiscount,
+  computeAdminMetrics,
+  DEFAULT_BUSINESS_SETTINGS,
+  filterAndPaginate,
+  formatMoneyDisplay,
+  generateBookingRef,
+  validateBookingInput,
+  validateManualFlightInput,
+  validatePackageInput,
+  validateSettingsInput,
+} from './businessLogic.ts';
+import {
+  buildFallbackFlights,
+  buildFallbackHotels,
+  computeNightsBetween,
+  mapManualFlightToResult,
+  normalizeBookingHotels,
+  normalizePricelineFlights,
+  STARTER_MANUAL_FLIGHTS,
+  STARTER_PROMOTIONS,
+} from './travelNormalizers.ts';
+import {
+  countryCodeToFlag,
+  getAirlineLogoPaths,
+  IATA_AIRLINES,
+  IATA_AIRPORTS,
+  searchHotelDestinations,
+  searchIataAirlines,
+  searchIataAirportsAndAirlines,
+} from './iataDirectory.ts';
+import type { Booking, TravelPackage, UserProfile } from './types.ts';
+
+test('calculateBookingPricing applies markup, flat service fee, tax, and promo discount accurately', () => {
+  const promo = STARTER_PROMOTIONS[0]; // 7% discount, maxDiscount 45
+  const result = calculateBookingPricing({
+    unitBasePrice: 500,
+    bookingType: 'flight',
+    travelersCount: 2,
+    settings: {
+      ...DEFAULT_BUSINESS_SETTINGS,
+      flightMarkupPercent: 6.5,
+      serviceFeeFlat: 18,
+      taxPercent: 5,
+    },
+    addonsTotal: 10,
+    promo,
+  });
+
+  // Base: 500 * 2 = 1000
+  // Markup: 1000 * 6.5% + 18 + 10 = 65 + 28 = 93
+  // Subtotal: 1093; Tax (5%): 54.65; Pre-discount: 1147.65
+  // Promo 7% capped at 45 => discountAmount = 45; Total = 1102.65
+  assert.equal(result.baseAmount, 1000);
+  assert.equal(result.markupAmount, 93);
+  assert.equal(result.taxAmount, 54.65);
+  assert.equal(result.discountAmount, 45);
+  assert.equal(result.totalAmount, 1102.65);
+
+  // Gift card has zero markup and zero tax
+  const gift = calculateBookingPricing({
+    unitBasePrice: 100,
+    bookingType: 'giftcard',
+    travelersCount: 1,
+    settings: DEFAULT_BUSINESS_SETTINGS,
+  });
+  assert.equal(gift.markupAmount, 0);
+  assert.equal(gift.taxAmount, 0);
+  assert.equal(gift.totalAmount, 100);
+});
+
+test('calculatePromoDiscount respects minSpend, inactive state, and caps', () => {
+  const promo = STARTER_PROMOTIONS[0];
+  assert.equal(calculatePromoDiscount(promo, 10), 0); // Below minSpend (20)
+  assert.equal(calculatePromoDiscount({ ...promo, active: false }, 200), 0);
+  assert.equal(calculatePromoDiscount(promo, 100), 7);
+});
+
+test('formatMoneyDisplay converts USD to BDT cleanly and generates MTI INVWE ref', () => {
+  assert.equal(formatMoneyDisplay(50, 'BDT', 120, 'USD'), 'BDT 6,000');
+  assert.equal(formatMoneyDisplay(50, 'USD', 120, 'USD'), '$50.00');
+  assert.match(generateBookingRef(), /^INVWE\d{8}$/);
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.companyName, 'Maliha Travels International (MTI)');
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.brandShortName, 'MTI');
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.enableFlights, true);
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.enableHotels, true);
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.enableTours, true);
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.enableVisa, true);
+  assert.equal(DEFAULT_BUSINESS_SETTINGS.enableGiftCards, true);
+});
+
+test('filterAndPaginate filters by search and status and returns bounded page slices', () => {
+  const rows = [
+    { id: '1', name: 'Dubai Flight', status: 'confirmed' },
+    { id: '2', name: 'London Hotel', status: 'pending' },
+    { id: '3', name: 'Dubai Hotel', status: 'confirmed' },
+    { id: '4', name: 'Tokyo Package', status: 'confirmed' },
+  ];
+
+  const page1 = filterAndPaginate({
+    items: rows,
+    search: 'dubai',
+    searchFields: (r) => [r.name],
+    filterFn: (r) => r.status === 'confirmed',
+    page: 1,
+    pageSize: 1,
+  });
+
+  assert.equal(page1.totalItems, 2);
+  assert.equal(page1.totalPages, 2);
+  assert.equal(page1.items.length, 1);
+  assert.equal(page1.items[0].id, '1');
+});
+
+test('computeAdminMetrics excludes cancelled bookings and aggregates tour & giftcard revenue', () => {
+  const bookings: Booking[] = [
+    {
+      id: 'b1',
+      bookingRef: 'INVWE20261001',
+      userId: 'u1',
+      customerName: 'Amina',
+      customerEmail: 'amina@example.com',
+      bookingType: 'flight',
+      title: 'DAC -> DXB',
+      destination: 'DXB',
+      checkInDate: '2026-12-20',
+      travelersCount: 1,
+      baseAmount: 500,
+      markupAmount: 50,
+      taxAmount: 27.5,
+      totalAmount: 577.5,
+      currency: 'USD',
+      provider: 'Priceline Live',
+      status: 'confirmed',
+      paymentStatus: 'paid',
+      createdAt: '2026-12-01',
+      updatedAt: '2026-12-01',
+    },
+    {
+      id: 'b2',
+      bookingRef: 'INVWE20261002',
+      userId: 'u2',
+      customerName: 'Karim',
+      customerEmail: 'karim@example.com',
+      bookingType: 'hotel',
+      title: 'Dubai Grand',
+      destination: 'Dubai',
+      checkInDate: '2026-12-21',
+      travelersCount: 2,
+      baseAmount: 300,
+      markupAmount: 30,
+      taxAmount: 16.5,
+      totalAmount: 346.5,
+      currency: 'USD',
+      provider: 'Booking.com Live',
+      status: 'cancelled',
+      paymentStatus: 'refunded',
+      createdAt: '2026-12-01',
+      updatedAt: '2026-12-01',
+    },
+    {
+      id: 'b3',
+      bookingRef: 'INVWE20261003',
+      userId: 'u1',
+      customerName: 'Amina',
+      customerEmail: 'amina@example.com',
+      bookingType: 'tour',
+      title: 'Sajek Tour',
+      destination: 'Sajek',
+      checkInDate: '2026-12-24',
+      travelersCount: 2,
+      baseAmount: 100,
+      markupAmount: 6,
+      taxAmount: 5.3,
+      totalAmount: 111.3,
+      currency: 'USD',
+      provider: 'MTI Tours',
+      status: 'confirmed',
+      paymentStatus: 'paid',
+      createdAt: '2026-12-01',
+      updatedAt: '2026-12-01',
+    },
+  ];
+
+  const users: UserProfile[] = [
+    { uid: 'u1', email: 'amina@example.com', displayName: 'Amina', role: 'customer', accountStatus: 'active', createdAt: 1, updatedAt: 1 },
+    { uid: 'u2', email: 'karim@example.com', displayName: 'Karim', role: 'customer', accountStatus: 'suspended', createdAt: 1, updatedAt: 1 },
+  ];
+
+  const packages: TravelPackage[] = [
+    { id: 'p1', code: 'DXB-5D', title: 'Dubai Retreat', category: 'corporate_retreat', destination: 'Dubai', durationDays: 5, basePrice: 1200, currency: 'USD', availableSlots: 8, featured: true, active: true, createdBy: 'admin1', createdAt: 1, updatedAt: 1 },
+  ];
+
+  const metrics = computeAdminMetrics(bookings, users, packages);
+  assert.equal(metrics.totalRevenue, 688.8);
+  assert.equal(metrics.paidRevenue, 688.8);
+  assert.equal(metrics.revenueByType.tour, 111.3);
+  assert.equal(metrics.cancelledCount, 1);
+  assert.equal(metrics.activeUsersCount, 1);
+  assert.equal(metrics.suspendedUsersCount, 1);
+  assert.equal(metrics.activePackagesCount, 1);
+});
+
+test('validators reject empty or out-of-range inputs', () => {
+  assert.equal(validateBookingInput({ customerName: '', customerEmail: 'bad', checkInDate: '', travelersCount: 0 }).valid, false);
+  assert.equal(validatePackageInput({ code: 'A', title: 'X', category: 'hotel_stay', destination: '', durationDays: 0, basePrice: -5, availableSlots: -1 }).valid, false);
+  assert.equal(validateSettingsInput({ companyName: '', supportEmail: 'invalid', flightMarkupPercent: 150, hotelMarkupPercent: -1, serviceFeeFlat: -10, taxPercent: 80 }).valid, false);
+});
+
+test('travelNormalizers handle Priceline, Booking, BD domestic flights, and Coxs Bazar hotels', () => {
+  assert.equal(computeNightsBetween('2026-12-20', '2026-12-24'), 4);
+
+  const flights = normalizePricelineFlights(
+    {
+      data: {
+        listings: [
+          {
+            id: 'it_1',
+            totalPriceWithTaxesAndFees: { total: 612.5, currencyCode: 'USD' },
+            slices: [
+              {
+                durationInMinutes: 360,
+                segments: [
+                  {
+                    flightNumber: 'EK585',
+                    marketingAirline: { name: 'Emirates', code: 'EK' },
+                    departInfo: { time: '10:00', airport: { code: 'DAC' } },
+                    arrivalInfo: { time: '14:00', airport: { code: 'DXB' } },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { origin: 'DAC', destination: 'DXB', cabinClass: 'ECO' },
+  );
+  assert.equal(flights.length, 1);
+  assert.equal(flights[0].airline, 'Emirates');
+  assert.equal(flights[0].basePrice, 612.5);
+  assert.ok((flights[0].fareOptions?.length ?? 0) >= 4);
+
+  const hotels = normalizeBookingHotels(
+    {
+      data: {
+        hotels: [
+          {
+            property: {
+              id: 'h_99',
+              name: 'Address Marina',
+              propertyClass: 5,
+              reviewScore: 9.1,
+              reviewCount: 740,
+              priceBreakdown: { grossPrice: { value: 900, currency: 'USD' } },
+            },
+          },
+        ],
+      },
+    },
+    { city: 'Dubai', nights: 3 },
+  );
+  assert.equal(hotels.length, 1);
+  assert.equal(hotels[0].pricePerNight, 300);
+  assert.ok((hotels[0].rooms?.length ?? 0) >= 3);
+
+  const bdFlights = buildFallbackFlights({ origin: 'DAC', destination: 'CXB', departureDate: '2026-12-20', cabinClass: 'ECO' });
+  assert.ok(bdFlights.length >= 6);
+  assert.equal(bdFlights[0].airline, 'US-Bangla Airlines');
+
+  const coxHotels = buildFallbackHotels({ city: "Cox's Bazar", checkInDate: '2026-12-20', checkOutDate: '2026-12-23' });
+  assert.ok(coxHotels.length >= 6);
+  assert.equal(coxHotels[0].name, 'Sayeman Beach Resort');
+});
+
+test('secret VIP promos stay hidden from public storefront filters while remaining redeemable at checkout', () => {
+  const publicPromos = STARTER_PROMOTIONS.filter((p) => p.active && !p.secret);
+  const secretCodes = STARTER_PROMOTIONS.filter((p) => p.secret).map((p) => p.code);
+
+  assert.ok(secretCodes.includes('MTIVIP15'));
+  assert.ok(secretCodes.includes('FLYSECRET10'));
+  assert.ok(secretCodes.includes('MALIHA20'));
+  assert.equal(publicPromos.some((p) => p.code === 'MTIVIP15'), false);
+
+  const vipPromo = STARTER_PROMOTIONS.find((p) => p.code === 'MTIVIP15');
+  assert.ok(vipPromo);
+  assert.equal(calculatePromoDiscount(vipPromo, 200), 30);
+});
+
+test('manual flights support domestic & international validation and map cleanly into search results', () => {
+  assert.equal(
+    validateManualFlightInput({
+      airline: 'US-Bangla Airlines',
+      airlineCode: 'BS',
+      flightNumber: 'BS-153',
+      origin: 'DAC',
+      destination: 'DAC',
+      departureTime: '08:30',
+      arrivalTime: '09:35',
+      durationMinutes: 65,
+      basePrice: 39,
+      availableSeats: 20,
+    }).valid,
+    false,
+  );
+
+  const domestic = STARTER_MANUAL_FLIGHTS.filter((f) => f.flightScope === 'domestic');
+  const intl = STARTER_MANUAL_FLIGHTS.filter((f) => f.flightScope === 'international');
+  assert.ok(domestic.length >= 3);
+  assert.ok(intl.length >= 2);
+
+  const mapped = mapManualFlightToResult(domestic[0], '2026-12-28');
+  assert.equal(mapped.provider, 'MTI Direct Fare');
+  assert.equal(mapped.flightScope, 'domestic');
+  assert.equal(mapped.departureTime, '2026-12-28 08:30');
+  assert.equal(mapped.fareOptions?.length, 4);
+});
+
+test('IATA directory supports searching airlines, codes, countries, airports, flags, and hotel cities', () => {
+  assert.ok(IATA_AIRLINES.length >= 90);
+  assert.ok(IATA_AIRPORTS.length >= 70);
+
+  assert.equal(countryCodeToFlag('BD'), '🇧🇩');
+  assert.equal(countryCodeToFlag('AE'), '🇦🇪');
+  assert.equal(getAirlineLogoPaths('EK').local, '/assets/airlines/EK.png');
+
+  const ekSearch = searchIataAirportsAndAirlines('EK', 20);
+  assert.ok(ekSearch.matchedAirlines.some((a) => a.code === 'EK' && a.name === 'Emirates'));
+  assert.ok(ekSearch.airports.some((a) => a.code === 'DXB'));
+
+  const ukSearch = searchIataAirportsAndAirlines('United Kingdom', 20);
+  assert.ok(ukSearch.airports.some((a) => a.code === 'LHR'));
+  assert.ok(ukSearch.matchedAirlines.some((a) => a.code === 'BA'));
+
+  const bimanSearch = searchIataAirlines('Biman', 10);
+  assert.equal(bimanSearch[0]?.code, 'BG');
+  assert.equal(bimanSearch[0]?.countryCode, 'BD');
+
+  const hotelCox = searchHotelDestinations('Cox', 10);
+  assert.ok(hotelCox.some((d) => d.city.includes('Cox') && d.countryCode === 'BD'));
+
+  const hotelSwiss = searchHotelDestinations('Switzerland', 10);
+  assert.ok(hotelSwiss.some((d) => d.city === 'Zurich'));
+});
+
+test('public storefront promotions include visual imagery and default settings include payment methods', () => {
+  const publicPromos = STARTER_PROMOTIONS.filter((p) => p.active && !p.secret);
+  assert.ok(publicPromos.length >= 6);
+  for (const promo of publicPromos) {
+    assert.ok(Boolean(promo.imageUrl && promo.imageUrl.length > 0), `Promo ${promo.code} missing imageUrl`);
+  }
+  assert.ok((DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods ?? []).includes('bkash'));
+  assert.ok((DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods ?? []).includes('nagad'));
+  assert.ok((DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods ?? []).includes('card'));
+  assert.ok(Boolean(DEFAULT_BUSINESS_SETTINGS.paymentGatewayNote));
+});
+
+test('roundway flight search and Air Astra SVG emblem map accurately', () => {
+  assert.equal(getAirlineLogoPaths('2A').local, '/assets/airlines/2A.svg');
+
+  const oneWay = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'CXB',
+    departureDate: '2026-12-20',
+    tripType: 'oneway',
+    cabinClass: 'ECO',
+  });
+  const roundWay = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'CXB',
+    departureDate: '2026-12-20',
+    returnDate: '2026-12-24',
+    tripType: 'roundway',
+    cabinClass: 'ECO',
+  });
+
+  assert.equal(roundWay.length, oneWay.length);
+  assert.equal(roundWay[0].tripType, 'roundway');
+  assert.equal(roundWay[0].returnDate, '2026-12-24');
+  assert.equal(roundWay[0].returnLeg?.origin, 'CXB');
+  assert.equal(roundWay[0].returnLeg?.destination, 'DAC');
+  assert.ok(roundWay[0].basePrice > oneWay[0].basePrice);
+  assert.ok(roundWay.some((f) => f.airlineCode === '2A' && f.returnLeg));
+
+  const manualRound = mapManualFlightToResult(STARTER_MANUAL_FLIGHTS[0], '2026-12-20', {
+    tripType: 'roundway',
+    returnDate: '2026-12-24',
+  });
+  assert.equal(manualRound.tripType, 'roundway');
+  assert.equal(manualRound.returnLeg?.origin, 'CXB');
+  assert.equal(manualRound.returnLeg?.destination, 'DAC');
+  assert.ok(manualRound.returnLeg?.departureTime.startsWith('2026-12-24'));
+});
+
+test('international flights expose Direct, 1-Stop, and 2-Stop transit segments, class seat breakdown, and live baggage safely', () => {
+  const intlFlights = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'LHR',
+    departureDate: '2026-12-20',
+    returnDate: '2026-12-26',
+    tripType: 'roundway',
+    cabinClass: 'BUS',
+  });
+
+  assert.ok(intlFlights.some((f) => f.stops === 0));
+  assert.ok(intlFlights.some((f) => f.stops === 1));
+  assert.ok(intlFlights.some((f) => f.stops === 2));
+
+  const twoStop = intlFlights.find((f) => f.stops === 2);
+  assert.ok(twoStop);
+  assert.equal(twoStop.segments?.length, 3);
+  assert.ok((twoStop.segments?.[0].layoverMinutesAfter ?? 0) > 0);
+  assert.ok(Boolean(twoStop.segments?.[0].layoverAirportCode));
+  assert.ok(Boolean(twoStop.segments?.[0].nextDepartureTime));
+  assert.ok(Boolean(twoStop.transitSummary && twoStop.transitSummary.includes('2 Stops')));
+  assert.equal(twoStop.returnLeg?.stops, 2);
+  assert.equal(twoStop.returnLeg?.segments?.length, 3);
+
+  assert.ok((twoStop.seatBreakdown?.length ?? 0) >= 3);
+  assert.ok(twoStop.seatBreakdown?.some((s) => s.cabinCode === 'BUS' && s.availableSeats > 0));
+  assert.ok(Boolean(twoStop.baggageSummary?.checked.includes('40kg') || twoStop.baggageSummary?.checked.includes('50kg')));
+
+  // Verify live Priceline 3-segment (2-stop) response with partial baggage does not crash and extracts transit + seats
+  const liveMulti = normalizePricelineFlights(
+    {
+      data: {
+        listings: [
+          {
+            id: 'pl_2stop_1',
+            totalPriceWithTaxesAndFees: { total: 785, currencyCode: 'USD' },
+            slices: [
+              {
+                durationInMinutes: 890,
+                segments: [
+                  {
+                    flightNumber: 'GF-251',
+                    equipmentName: 'Airbus A321neo',
+                    seatCount: 6,
+                    bookingClass: 'Y',
+                    baggageAllowance: { checked: { weightKg: 35, pieces: 2 }, carryOn: { weightKg: 7, pieces: 1 } },
+                    marketingAirline: { name: 'Gulf Air', code: 'GF' },
+                    departInfo: { time: '2026-12-20 04:50', terminal: '1', airport: { code: 'DAC', city: 'Dhaka' } },
+                    arrivalInfo: { time: '2026-12-20 09:45', terminal: '2', airport: { code: 'BAH', city: 'Bahrain' } },
+                  },
+                  {
+                    flightNumber: 'GF-504',
+                    equipmentName: 'Boeing 787-9',
+                    seatCount: 5,
+                    marketingAirline: { name: 'Gulf Air', code: 'GF' },
+                    departInfo: { time: '2026-12-20 11:20', airport: { code: 'BAH', city: 'Bahrain' } },
+                    arrivalInfo: { time: '2026-12-20 12:35', airport: { code: 'DXB', city: 'Dubai' } },
+                  },
+                  {
+                    flightNumber: 'GF-007',
+                    equipmentName: 'Boeing 787-9',
+                    marketingAirline: { name: 'Gulf Air', code: 'GF' },
+                    departInfo: { time: '2026-12-20 14:25', airport: { code: 'DXB', city: 'Dubai' } },
+                    arrivalInfo: { time: '2026-12-20 18:55', airport: { code: 'LHR', city: 'London' } },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { origin: 'DAC', destination: 'LHR', departureDate: '2026-12-20', cabinClass: 'ECO' },
+  );
+
+  assert.equal(liveMulti.length, 1);
+  assert.equal(liveMulti[0].stops, 2);
+  assert.equal(liveMulti[0].segments?.length, 3);
+  assert.equal(liveMulti[0].segments?.[0].layoverAirportCode, 'BAH');
+  assert.equal(liveMulti[0].segments?.[0].layoverMinutesAfter, 95);
+  assert.equal(liveMulti[0].segments?.[0].nextFlightNumber, 'GF-504');
+  assert.equal(liveMulti[0].availableSeats, 6);
+  assert.equal(liveMulti[0].baggageSummary?.checked, '35kg (2 Pcs)');
+  assert.equal(liveMulti[0].baggageSummary?.sourceLabel, 'Live Carrier Baggage Feed');
+});
+
+test('GDS booking classes (RBD) include exact seat counts and monotonic per-class prices for one-way, round-way, and live feeds', () => {
+  // Turboprop domestic flight (ATR 72-600) => Eco RBDs + W (no widebody Business/First)
+  const domFlights = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'CXB',
+    departureDate: '2026-12-20',
+    tripType: 'oneway',
+    cabinClass: 'ECO',
+  });
+  const atrFlight = domFlights.find((f) => (f.aircraft ?? '').toLowerCase().includes('atr'));
+  assert.ok(atrFlight);
+  assert.ok((atrFlight.gdsClasses?.length ?? 0) >= 6);
+  assert.equal(atrFlight.gdsClasses?.some((g) => g.cabinCode === 'FST'), false);
+  for (let i = 1; i < (atrFlight.gdsClasses?.length ?? 0); i++) {
+    const prev = atrFlight.gdsClasses![i - 1];
+    const curr = atrFlight.gdsClasses![i];
+    assert.ok(curr.totalPrice >= prev.totalPrice, `Expected monotonic GDS price: ${prev.rbd}=${prev.totalPrice} <= ${curr.rbd}=${curr.totalPrice}`);
+    assert.ok(curr.seatsAvailable >= 1);
+    assert.ok(curr.fareBasis.includes('OW'));
+  }
+
+  // Round-way widebody international flight => Eco + PEC + BUS + FST RBDs with RT fare basis
+  const roundIntl = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'LHR',
+    departureDate: '2026-12-20',
+    returnDate: '2026-12-28',
+    tripType: 'roundway',
+    cabinClass: 'ECO',
+  });
+  const widebodyRound = roundIntl.find((f) => f.airlineCode === 'EK');
+  assert.ok(widebodyRound);
+  assert.ok((widebodyRound.gdsClasses?.length ?? 0) >= 12);
+  assert.ok(widebodyRound.gdsClasses?.some((g) => g.cabinCode === 'BUS' && g.rbd === 'J'));
+  assert.ok(widebodyRound.gdsClasses?.some((g) => g.cabinCode === 'FST' && g.rbd === 'F'));
+  assert.ok(widebodyRound.gdsClasses?.every((g) => g.fareBasis.includes('RT')));
+  for (let i = 1; i < (widebodyRound.gdsClasses?.length ?? 0); i++) {
+    const prev = widebodyRound.gdsClasses![i - 1];
+    const curr = widebodyRound.gdsClasses![i];
+    assert.ok(curr.totalPrice >= prev.totalPrice, `Expected roundway monotonic GDS price: ${prev.rbd}=${prev.totalPrice} <= ${curr.rbd}=${curr.totalPrice}`);
+  }
+
+  // Live Priceline feed with explicit fareFamilies & RBD overrides
+  const liveWithRbd = normalizePricelineFlights(
+    {
+      data: {
+        listings: [
+          {
+            id: 'pl_rbd_1',
+            totalPriceWithTaxesAndFees: { total: 520, currencyCode: 'USD' },
+            fareFamilies: [
+              { bookingClass: 'M', totalPrice: 640, seatsAvailable: 7 },
+              { bookingClass: 'D', totalPrice: 1280, seatsAvailable: 3 },
+            ],
+            slices: [
+              {
+                durationInMinutes: 390,
+                segments: [
+                  {
+                    flightNumber: 'QR-639',
+                    equipmentName: 'Boeing 777-300ER',
+                    seatCount: 4,
+                    bookingClass: 'Q',
+                    marketingAirline: { name: 'Qatar Airways', code: 'QR' },
+                    departInfo: { time: '2026-12-20 03:30', airport: { code: 'DAC', city: 'Dhaka' } },
+                    arrivalInfo: { time: '2026-12-20 07:00', airport: { code: 'DOH', city: 'Doha' } },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    },
+    { origin: 'DAC', destination: 'DOH', departureDate: '2026-12-20', tripType: 'oneway', cabinClass: 'ECO' },
+  );
+
+  assert.equal(liveWithRbd.length, 1);
+  const qClass = liveWithRbd[0].gdsClasses?.find((g) => g.rbd === 'Q');
+  const mClass = liveWithRbd[0].gdsClasses?.find((g) => g.rbd === 'M');
+  const dClass = liveWithRbd[0].gdsClasses?.find((g) => g.rbd === 'D');
+  assert.equal(qClass?.totalPrice, 520);
+  assert.equal(qClass?.seatsAvailable, 4);
+  assert.equal(qClass?.source, 'Priceline Live RBD');
+  assert.equal(mClass?.totalPrice, 640);
+  assert.equal(mClass?.seatsAvailable, 7);
+  assert.equal(dClass?.totalPrice, 1280);
+  assert.equal(dClass?.seatsAvailable, 3);
+
+  // Verify lowest-priced GDS class is strictly index 0 and 4 fareOptions carry real RBD/seats/class pricing
+  const sortedGds = widebodyRound.gdsClasses!;
+  const minGdsPrice = Math.min(...sortedGds.map((g) => g.totalPrice));
+  assert.equal(sortedGds[0].totalPrice, minGdsPrice);
+  assert.equal(widebodyRound.bookingCode, sortedGds[0].rbd);
+  assert.equal(widebodyRound.basePrice, sortedGds[0].totalPrice);
+
+  const fareTiers = widebodyRound.fareOptions!;
+  assert.equal(fareTiers.length, 4);
+  assert.equal(fareTiers[0].rbd, sortedGds[0].rbd);
+  assert.equal(fareTiers[0].totalPrice, sortedGds[0].totalPrice);
+  assert.equal(fareTiers[0].seatsAvailable, sortedGds[0].seatsAvailable);
+  for (let i = 0; i < fareTiers.length; i++) {
+    assert.ok(Boolean(fareTiers[i].rbd), 'Each fare tier must expose an RBD class');
+    assert.ok(Boolean(fareTiers[i].fareBasis), 'Each fare tier must expose a fareBasis');
+    assert.ok((fareTiers[i].seatsAvailable ?? 0) >= 1, 'Each fare tier must expose remaining seat count');
+    if (i > 0) {
+      assert.ok(fareTiers[i].totalPrice >= fareTiers[i - 1].totalPrice, 'Select Fare cards must stay sorted lowest first');
+    }
+  }
+});
+
+

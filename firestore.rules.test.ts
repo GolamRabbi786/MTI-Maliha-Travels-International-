@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const rulesContent = fs.readFileSync(new URL('./firestore.rules', import.meta.url), 'utf8');
+
+test('firestore.rules enforces default-deny catch-all and rules_version 2', () => {
+  assert.match(rulesContent, /rules_version = '2';/);
+  assert.match(rulesContent, /match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
+});
+
+test('firestore.rules includes validation helpers and path ID hardening on every entity', () => {
+  for (const helper of [
+    'isValidId(',
+    'isValidUserProfile(',
+    'isValidSavedTraveler(',
+    'isValidSavedItem(',
+    'isValidAdminRecord(',
+    'isValidBooking(',
+    'isValidPackage(',
+    'isValidPromotion(',
+    'isValidManualFlight(',
+    'isValidVisaCountry(',
+    'isValidInquiry(',
+    'isValidReview(',
+    'isValidSettings(',
+    'isValidAuditLog(',
+  ]) {
+    assert.ok(rulesContent.includes(helper), `Missing helper: ${helper}`);
+  }
+});
+
+test('firestore.rules forbids client-side list scraping and enforces verified email checks', () => {
+  assert.ok(rulesContent.includes('request.auth.token.email_verified == true'));
+  assert.ok(!rulesContent.includes('allow list: if isSignedIn();'));
+  assert.ok(!rulesContent.includes('allow read: if isSignedIn();'));
+});
+
+test('firestore.rules blocks immutable audit log tampering, non-owner profile escalation, and customer booking price edits', () => {
+  assert.match(rulesContent, /match \/audit_logs\/\{logId\}[\s\S]*allow update, delete: if false;/);
+  assert.ok(rulesContent.includes("incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])"));
+  assert.ok(rulesContent.includes('incoming().role == existing().role'));
+  assert.ok(rulesContent.includes('incoming().accountStatus == existing().accountStatus'));
+});
