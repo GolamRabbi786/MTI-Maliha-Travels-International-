@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
   calculateBookingPricing,
   formatCurrency,
+  formatUserFacingError,
   generateBookingRef,
   validateBookingInput,
 } from '../lib/businessLogic.ts';
 import { createBookingDoc } from '../lib/firestoreService.ts';
+import { InlineSpinner } from './BrandEmblems.tsx';
 import type { BookingType, FlightResult, HotelResult, TravelPackage } from '../lib/types.ts';
 
 export type BookingDraftTarget =
@@ -44,6 +46,18 @@ export function BookingWizardModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [verificationSent, setVerificationSent] = useState(false);
+
+  useEffect(() => {
+    if (!customerName && (userProfile?.displayName || firebaseUser?.displayName)) {
+      setCustomerName(userProfile?.displayName || firebaseUser?.displayName || '');
+    }
+    if (!customerEmail && (userProfile?.email || firebaseUser?.email)) {
+      setCustomerEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+    if (!customerPhone && userProfile?.phone) {
+      setCustomerPhone(userProfile.phone);
+    }
+  }, [userProfile, firebaseUser, customerName, customerEmail, customerPhone]);
 
   const summary = useMemo(() => {
     if (!target) return null;
@@ -158,7 +172,7 @@ export function BookingWizardModal({
       });
       onSuccess(bookingRef);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save booking.');
+      setError(formatUserFacingError(err, 'Unable to save booking.'));
     } finally {
       setSubmitting(false);
     }
@@ -216,8 +230,13 @@ export function BookingWizardModal({
               <button
                 type="button"
                 onClick={async () => {
-                  await resendVerification();
-                  setVerificationSent(true);
+                  setError(null);
+                  try {
+                    await resendVerification();
+                    setVerificationSent(true);
+                  } catch (err) {
+                    setError(formatUserFacingError(err, 'Unable to send verification email.'));
+                  }
                 }}
                 className="text-xs font-semibold text-amber-900 underline cursor-pointer"
               >
@@ -367,9 +386,10 @@ export function BookingWizardModal({
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+              className="mti-cta-sheen inline-flex items-center gap-2 px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold rounded-lg cursor-pointer disabled:opacity-60"
             >
-              {submitting ? 'Submitting...' : 'Confirm Reservation'}
+              {submitting && <InlineSpinner size="sm" tone="gold" />}
+              <span>{submitting ? 'Confirming Reservation...' : 'Confirm Reservation'}</span>
             </button>
           </div>
         </form>

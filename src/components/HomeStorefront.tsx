@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Award,
@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { formatUserFacingError } from '../lib/businessLogic.ts';
 import { createInquiryDoc } from '../lib/firestoreService.ts';
 import type { Promotion, TravelPackage } from '../lib/types.ts';
 import {
@@ -31,6 +32,7 @@ import {
   TravelDatePicker,
 } from './SearchControls.tsx';
 import type { AppRoute } from './TopNav.tsx';
+import { ServiceEmblem, type ServiceEmblemId } from './BrandEmblems.tsx';
 
 function getPromoFallbackImage(promo: Promotion): string {
   if (promo.imageUrl) return promo.imageUrl;
@@ -80,6 +82,12 @@ function defaultFutureDate(daysAhead: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function addDaysToIso(iso: string, days: number): string {
+  const ms = Date.parse(iso);
+  const base = Number.isNaN(ms) ? Date.now() : ms;
+  return new Date(base + days * 86400000).toISOString().slice(0, 10);
+}
+
 export function HomeStorefront({
   activeTab,
   onTabChange,
@@ -107,6 +115,7 @@ export function HomeStorefront({
   const [extraLegs, setExtraLegs] = useState<{ origin: string; destination: string; departureDate: string }[]>([
     { origin: 'CXB', destination: 'DAC', departureDate: defaultFutureDate(12) },
   ]);
+  const [flightFormError, setFlightFormError] = useState('');
 
   // Hotel Search Form State
   const [hotelCity, setHotelCity] = useState("Cox's Bazar");
@@ -133,6 +142,16 @@ export function HomeStorefront({
   const [customMsg, setCustomMsg] = useState('');
   const [customSent, setCustomSent] = useState(false);
   const [customError, setCustomError] = useState('');
+
+  useEffect(() => {
+    if (!customName && (userProfile?.displayName || firebaseUser?.displayName)) {
+      setCustomName(userProfile?.displayName || firebaseUser?.displayName || '');
+    }
+    if (!customEmail && (userProfile?.email || firebaseUser?.email)) {
+      setCustomEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+    if (!customPhone && userProfile?.phone) setCustomPhone(userProfile.phone);
+  }, [userProfile, firebaseUser, customName, customEmail, customPhone]);
 
   // Visa Tab State
   const [visaCountryCode, setVisaCountryCode] = useState('MY');
@@ -171,11 +190,14 @@ export function HomeStorefront({
   const handleHotelSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = hotelCity.trim() || "Cox's Bazar";
+    const safeCheckOut = !checkOutDate || checkOutDate <= checkInDate
+      ? addDaysToIso(checkInDate, 1)
+      : checkOutDate;
     setRecentHotelSearches((prev) => [trimmed, ...prev.filter((c) => c !== trimmed)].slice(0, 4));
     onSearchHotels({
       city: trimmed,
       checkInDate,
-      checkOutDate,
+      checkOutDate: safeCheckOut,
       rooms: hotelRooms,
       adults: hotelAdults,
       children: hotelChildren,
@@ -207,7 +229,7 @@ export function HomeStorefront({
       });
       setCustomSent(true);
     } catch (err) {
-      setCustomError(err instanceof Error ? err.message : 'Unable to send custom tour request.');
+      setCustomError(formatUserFacingError(err, 'Unable to send custom tour request.'));
     }
   };
 
@@ -224,12 +246,13 @@ export function HomeStorefront({
   const serviceTabs = useMemo(
     () =>
       [
-        { id: 'flight' as const, label: 'Flight', icon: Plane, enabled: settings.enableFlights !== false },
-        { id: 'hotel' as const, label: 'Hotel', icon: BedDouble, enabled: settings.enableHotels !== false },
-        { id: 'tour' as const, label: 'Tour', icon: MapIcon, enabled: settings.enableTours !== false },
-        { id: 'visa' as const, label: 'Visa', icon: FileCheck2, enabled: settings.enableVisa !== false },
+        { id: 'flight' as const, label: 'Flight', enabled: settings.enableFlights !== false },
+        { id: 'hotel' as const, label: 'Hotel', enabled: settings.enableHotels !== false },
+        { id: 'tour' as const, label: 'Tour', enabled: settings.enableTours !== false },
+        { id: 'visa' as const, label: 'Visa', enabled: settings.enableVisa !== false },
+        { id: 'giftcard' as const, label: 'Gift Card', enabled: settings.enableGiftCards !== false },
       ].filter((t) => t.enabled),
-    [settings.enableFlights, settings.enableHotels, settings.enableTours, settings.enableVisa],
+    [settings.enableFlights, settings.enableHotels, settings.enableTours, settings.enableVisa, settings.enableGiftCards],
   );
 
   const [homeWidgetTab, setHomeWidgetTab] = useState<'flight' | 'hotel' | 'tour' | 'visa'>(activeTab);
@@ -240,8 +263,9 @@ export function HomeStorefront({
   }, [activeTab]);
 
   React.useEffect(() => {
-    if (serviceTabs.length > 0 && !serviceTabs.some((t) => t.id === homeWidgetTab)) {
-      setHomeWidgetTab(serviceTabs[0].id);
+    const widgetTabs = serviceTabs.filter((t): t is { id: 'flight' | 'hotel' | 'tour' | 'visa'; label: string; enabled: boolean } => t.id !== 'giftcard');
+    if (widgetTabs.length > 0 && !widgetTabs.some((t) => t.id === homeWidgetTab)) {
+      setHomeWidgetTab(widgetTabs[0].id);
     }
   }, [serviceTabs, homeWidgetTab]);
 
@@ -271,25 +295,28 @@ export function HomeStorefront({
         <div className="max-w-[1140px] mx-auto px-4 sm:px-6 -mt-44 sm:-mt-48 relative z-20">
           <div className="rounded-2xl bg-white shadow-[0_14px_40px_rgba(0,2,110,0.12)] border border-slate-200/80">
             {/* Inner Service Tabs */}
-            <div className="flex items-center justify-center sm:justify-start gap-2 sm:gap-6 px-4 sm:px-8 border-b border-slate-200">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 sm:gap-5 px-4 sm:px-8 border-b border-slate-200">
               {serviceTabs.map((t) => {
-                const Icon = t.icon;
                 const active = homeWidgetTab === t.id;
                 return (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => {
+                      if (t.id === 'giftcard') {
+                        onNavigate('giftcard');
+                        return;
+                      }
                       setHomeWidgetTab(t.id);
                       if (t.id !== 'visa') onTabChange(t.id);
                     }}
-                    className={`flex items-center gap-2 py-4 px-2 sm:px-3 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
+                    className={`group flex items-center gap-2.5 py-3.5 px-2 sm:px-3 text-sm font-bold border-b-2 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                       active
                         ? 'border-[#00026E] text-[#00026E]'
                         : 'border-transparent text-slate-500 hover:text-[#00026E]'
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <ServiceEmblem id={t.id as ServiceEmblemId} active={active} size="md" />
                     <span>{t.label}</span>
                   </button>
                 );
@@ -302,6 +329,23 @@ export function HomeStorefront({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
+                    setFlightFormError('');
+                    const o1 = origin.trim().toUpperCase();
+                    const d1 = destination.trim().toUpperCase();
+                    if (!o1 || !d1 || o1 === d1) {
+                      setFlightFormError('Origin and destination airports cannot be the same.');
+                      return;
+                    }
+                    if (tripType === 'multicity') {
+                      for (let i = 0; i < extraLegs.length; i++) {
+                        const lo = extraLegs[i].origin.trim().toUpperCase();
+                        const ld = extraLegs[i].destination.trim().toUpperCase();
+                        if (!lo || !ld || lo === ld) {
+                          setFlightFormError(`Leg ${i + 2} origin and destination airports cannot be the same.`);
+                          return;
+                        }
+                      }
+                    }
                     const depMs = Date.parse(departureDate) || Date.now();
                     const safeReturn =
                       tripType === 'roundway'
@@ -311,8 +355,8 @@ export function HomeStorefront({
                         : '';
                     onSearchFlights({
                       tripType,
-                      origin,
-                      destination,
+                      origin: o1,
+                      destination: d1,
                       departureDate,
                       returnDate: safeReturn,
                       adults,
@@ -324,29 +368,59 @@ export function HomeStorefront({
                   }}
                   className="space-y-4"
                 >
-                  <div className="flex flex-wrap items-center gap-5 text-xs sm:text-sm font-semibold text-[#00026E]">
-                    {(['oneway', 'roundway', 'multicity'] as const).map((mode) => (
-                      <label key={mode} className="inline-flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="tripType"
-                          checked={tripType === mode}
-                          onChange={() => {
-                            setTripType(mode);
-                            if (mode === 'roundway') {
-                              const depMs = Date.parse(departureDate) || Date.now();
-                              if (!returnDate || Date.parse(returnDate) <= depMs) {
-                                setReturnDate(new Date(depMs + 4 * 86400000).toISOString().slice(0, 10));
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm font-semibold text-[#00026E]">
+                    <div className="flex flex-wrap items-center gap-5">
+                      {(['oneway', 'roundway', ...(settings.enableMultiCityFlights !== false ? (['multicity'] as const) : [])] as const).map((mode) => (
+                        <label key={mode} className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="radio"
+                            name="tripType"
+                            checked={tripType === mode}
+                            onChange={() => {
+                              setFlightFormError('');
+                              setTripType(mode);
+                              if (mode === 'roundway') {
+                                const depMs = Date.parse(departureDate) || Date.now();
+                                if (!returnDate || Date.parse(returnDate) <= depMs) {
+                                  setReturnDate(new Date(depMs + 4 * 86400000).toISOString().slice(0, 10));
+                                }
                               }
-                            }
-                          }}
-                          className="accent-[#00026E] h-4 w-4"
-                        />
-                        <span>
-                          {mode === 'oneway' ? 'One Way' : mode === 'roundway' ? 'Round Way' : 'Multi City'}
-                        </span>
-                      </label>
-                    ))}
+                              if (mode === 'multicity') {
+                                const maxExtra = Math.max(1, Math.min(3, (settings.multiCityMaxLegs ?? 4) - 1));
+                                setExtraLegs((prev) => {
+                                  const base =
+                                    prev.length > 0
+                                      ? prev.slice(0, maxExtra)
+                                      : [{ origin: destination, destination: origin === 'DXB' ? 'LHR' : 'DXB', departureDate: addDaysToIso(departureDate, 3) }];
+                                  let prevDate = departureDate;
+                                  return base.map((l, i) => {
+                                    const nextOrigin = i === 0 && l.origin === l.destination ? destination : l.origin;
+                                    const nextDest =
+                                      l.destination === nextOrigin
+                                        ? nextOrigin === 'DXB'
+                                          ? 'LHR'
+                                          : 'DXB'
+                                        : l.destination;
+                                    const safeDate = l.departureDate < prevDate ? addDaysToIso(prevDate, 3) : l.departureDate;
+                                    prevDate = safeDate;
+                                    return { origin: nextOrigin, destination: nextDest, departureDate: safeDate };
+                                  });
+                                });
+                              }
+                            }}
+                            className="accent-[#00026E] h-4 w-4"
+                          />
+                          <span>
+                            {mode === 'oneway' ? 'One Way' : mode === 'roundway' ? 'Round Way' : 'Multi City'}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    {tripType === 'multicity' && settings.enableMultiCityFlights !== false && (
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {1 + Math.min(extraLegs.length, Math.max(1, Math.min(3, (settings.multiCityMaxLegs ?? 4) - 1)))} Flight Legs · Max {Math.max(2, Math.min(4, settings.multiCityMaxLegs ?? 4))} legs
+                      </span>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
@@ -354,8 +428,11 @@ export function HomeStorefront({
                     <div className="md:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3 relative">
                       <FlightLocationCombobox
                         value={origin}
-                        onChange={(code) => setOrigin(code)}
-                        label="From (Airport / Airline)"
+                        onChange={(code) => {
+                          setFlightFormError('');
+                          setOrigin(code);
+                        }}
+                        label={tripType === 'multicity' ? 'Leg 1 From' : 'From (Airport / Airline)'}
                         placeholder="City, airport code, country or airline..."
                         excludeCode={destination}
                         variant="hero"
@@ -368,7 +445,7 @@ export function HomeStorefront({
                           setOrigin(destination);
                           setDestination(tmp);
                         }}
-                        className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white border border-slate-200 shadow-sm items-center justify-center text-[#00026E] hover:bg-[#FCCD03]/25 z-10 cursor-pointer"
+                        className="mti-swap-btn hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white border border-slate-200 shadow-sm items-center justify-center text-[#00026E] hover:bg-[#FCCD03] hover:border-[#FCCD03] z-10 cursor-pointer"
                         aria-label="Swap origin and destination"
                       >
                         <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -376,8 +453,11 @@ export function HomeStorefront({
 
                       <FlightLocationCombobox
                         value={destination}
-                        onChange={(code) => setDestination(code)}
-                        label="To (Airport / Airline)"
+                        onChange={(code) => {
+                          setFlightFormError('');
+                          setDestination(code);
+                        }}
+                        label={tripType === 'multicity' ? 'Leg 1 To' : 'To (Airport / Airline)'}
                         placeholder="Destination city, country or airline..."
                         excludeCode={origin}
                         variant="hero"
@@ -403,8 +483,20 @@ export function HomeStorefront({
                         <TravelDatePicker
                           mode="single"
                           startDate={departureDate}
-                          onChangeSingle={(d) => setDepartureDate(d)}
-                          startLabel="Departure Date"
+                          onChangeSingle={(d) => {
+                            setDepartureDate(d);
+                            if (tripType === 'multicity') {
+                              setExtraLegs((prev) => {
+                                let prevDate = d;
+                                return prev.map((leg) => {
+                                  const nextDate = leg.departureDate < prevDate ? addDaysToIso(prevDate, 3) : leg.departureDate;
+                                  prevDate = nextDate;
+                                  return { ...leg, departureDate: nextDate };
+                                });
+                              });
+                            }
+                          }}
+                          startLabel={tripType === 'multicity' ? 'Leg 1 Date' : 'Departure Date'}
                           variant="hero"
                         />
                       )}
@@ -415,7 +507,7 @@ export function HomeStorefront({
                       <button
                         type="button"
                         onClick={() => setTravelerPopover((v) => !v)}
-                        className="w-full h-full text-left rounded-xl border border-slate-200 px-3.5 py-2.5 hover:border-[#00026E]/50 cursor-pointer"
+                        className="mti-search-box w-full h-full text-left rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer"
                       >
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Traveler, Class
@@ -427,7 +519,7 @@ export function HomeStorefront({
                       </button>
 
                       {travelerPopover && (
-                        <div className="absolute right-0 top-full mt-2 w-72 rounded-xl bg-white border border-slate-200 shadow-2xl p-4 z-30 space-y-3">
+                        <div className="mti-dropdown-enter absolute right-0 top-full mt-2 w-72 rounded-xl bg-white border border-slate-200 shadow-2xl p-4 z-30 space-y-3">
                           <div className="flex items-center justify-between">
                             <div>
                               <p className="text-xs font-bold text-[#00026E]">Adults</p>
@@ -501,25 +593,41 @@ export function HomeStorefront({
 
                   {/* Multi City Rows */}
                   {tripType === 'multicity' && (
-                    <div className="space-y-2.5 pt-1">
-                      {extraLegs.map((leg, idx) => (
-                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                          <div className="sm:col-span-4">
+                    <div className="space-y-2.5 pt-2 border-t border-dashed border-slate-200">
+                      {extraLegs.map((leg, idx) => {
+                        const prevLegDate = idx === 0 ? departureDate : extraLegs[idx - 1].departureDate;
+                        return (
+                        <div key={idx} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                          <div className="md:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3 relative">
                             <FlightLocationCombobox
                               value={leg.origin}
                               onChange={(code) => {
+                                setFlightFormError('');
                                 const next = [...extraLegs];
                                 next[idx] = { ...leg, origin: code };
                                 setExtraLegs(next);
                               }}
                               label={`Leg ${idx + 2} From`}
+                              excludeCode={leg.destination}
                               variant="compact"
                             />
-                          </div>
-                          <div className="sm:col-span-4">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFlightFormError('');
+                                const next = [...extraLegs];
+                                next[idx] = { ...leg, origin: leg.destination, destination: leg.origin };
+                                setExtraLegs(next);
+                              }}
+                              className="mti-swap-btn hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-7 w-7 rounded-full bg-white border border-slate-200 shadow-sm items-center justify-center text-[#00026E] hover:bg-[#FCCD03] hover:border-[#FCCD03] z-10 cursor-pointer"
+                              aria-label={`Swap Leg ${idx + 2} airports`}
+                            >
+                              <ArrowLeftRight className="h-3 w-3" />
+                            </button>
                             <FlightLocationCombobox
                               value={leg.destination}
                               onChange={(code) => {
+                                setFlightFormError('');
                                 const next = [...extraLegs];
                                 next[idx] = { ...leg, destination: code };
                                 setExtraLegs(next);
@@ -529,42 +637,77 @@ export function HomeStorefront({
                               variant="compact"
                             />
                           </div>
-                          <div className="sm:col-span-3">
+                          <div className="md:col-span-4">
                             <TravelDatePicker
                               mode="single"
                               startDate={leg.departureDate}
+                              minDate={prevLegDate}
                               onChangeSingle={(d) => {
                                 const next = [...extraLegs];
                                 next[idx] = { ...leg, departureDate: d };
+                                let rolling = d;
+                                for (let j = idx + 1; j < next.length; j++) {
+                                  if (next[j].departureDate < rolling) {
+                                    rolling = addDaysToIso(rolling, 3);
+                                    next[j] = { ...next[j], departureDate: rolling };
+                                  } else {
+                                    rolling = next[j].departureDate;
+                                  }
+                                }
                                 setExtraLegs(next);
                               }}
                               startLabel={`Leg ${idx + 2} Date`}
                               variant="hero"
                             />
                           </div>
-                          <div className="sm:col-span-1 flex justify-end">
+                          <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2">
+                            <span className="text-[11px] font-mono font-bold text-slate-500">
+                              {leg.origin} → {leg.destination}
+                            </span>
                             {extraLegs.length > 1 && (
                               <button
                                 type="button"
-                                onClick={() => setExtraLegs(extraLegs.filter((_, i) => i !== idx))}
-                                className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer"
-                                aria-label="Remove leg"
+                                onClick={() => {
+                                  setFlightFormError('');
+                                  setExtraLegs(extraLegs.filter((_, i) => i !== idx));
+                                }}
+                                className="p-2 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                                aria-label={`Remove Leg ${idx + 2}`}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             )}
                           </div>
                         </div>
-                      ))}
-                      {extraLegs.length < 3 && (
+                        );
+                      })}
+                      {extraLegs.length < Math.max(1, Math.min(3, (settings.multiCityMaxLegs ?? 4) - 1)) && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const lastLeg = extraLegs[extraLegs.length - 1] ?? {
+                              origin,
+                              destination,
+                              departureDate,
+                            };
+                            const nextOrigin = lastLeg.destination;
+                            const nextDest =
+                              nextOrigin === 'DAC'
+                                ? 'DXB'
+                                : nextOrigin === 'DXB'
+                                  ? 'LHR'
+                                  : nextOrigin === 'SIN'
+                                    ? 'DAC'
+                                    : 'SIN';
                             setExtraLegs([
                               ...extraLegs,
-                              { origin: 'DAC', destination: 'DXB', departureDate: defaultFutureDate(16) },
-                            ])
-                          }
+                              {
+                                origin: nextOrigin,
+                                destination: nextDest,
+                                departureDate: addDaysToIso(lastLeg.departureDate, 3),
+                              },
+                            ]);
+                          }}
                           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00026E] hover:underline cursor-pointer"
                         >
                           <Plus className="h-3.5 w-3.5" /> Add Another City
@@ -573,12 +716,29 @@ export function HomeStorefront({
                     </div>
                   )}
 
-                  <div className="flex justify-center pt-1">
+                  {flightFormError && (
+                    <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+                      {flightFormError}
+                    </div>
+                  )}
+
+                  <div
+                    className={
+                      tripType === 'multicity'
+                        ? 'pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3'
+                        : 'flex justify-center pt-1'
+                    }
+                  >
+                    {tripType === 'multicity' && (
+                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                        Route: {[origin, destination, ...extraLegs.flatMap((l) => [l.origin, l.destination])].filter((c, i, arr) => i === 0 || c !== arr[i - 1]).join(' → ')}
+                      </span>
+                    )}
                     <button
                       type="submit"
-                      className="rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md transition-transform active:scale-[0.99] cursor-pointer"
+                      className="mti-cta-sheen w-full sm:w-auto rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
                     >
-                      Search
+                      {tripType === 'multicity' ? 'Search Multi-City Flights' : 'Search'}
                     </button>
                   </div>
                 </form>
@@ -616,7 +776,7 @@ export function HomeStorefront({
                       <button
                         type="button"
                         onClick={() => setHotelGuestsPopover((v) => !v)}
-                        className="w-full h-full text-left rounded-xl border border-slate-200 px-3.5 py-2.5 cursor-pointer"
+                        className="mti-search-box w-full h-full text-left rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer"
                       >
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Rooms &amp; Guests
@@ -630,7 +790,7 @@ export function HomeStorefront({
                       </button>
 
                       {hotelGuestsPopover && (
-                        <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-white border border-slate-200 shadow-2xl p-4 z-30 space-y-3">
+                        <div className="mti-dropdown-enter absolute right-0 top-full mt-2 w-64 rounded-xl bg-white border border-slate-200 shadow-2xl p-4 z-30 space-y-3">
                           {[
                             ['Rooms', hotelRooms, setHotelRooms, 1, 5],
                             ['Adults', hotelAdults, setHotelAdults, 1, 9],
@@ -717,7 +877,7 @@ export function HomeStorefront({
                   <div className="flex justify-center pt-1">
                     <button
                       type="submit"
-                      className="rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
+                      className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
                     >
                       Search
                     </button>
@@ -734,7 +894,7 @@ export function HomeStorefront({
                   }}
                   className="space-y-4"
                 >
-                  <div className="rounded-xl border border-slate-200 px-4 py-3">
+                  <div className="mti-search-box rounded-xl border border-slate-200 bg-white px-4 py-3">
                     <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Location / Tour Destination
                     </span>
@@ -782,7 +942,7 @@ export function HomeStorefront({
                   <div className="flex justify-center">
                     <button
                       type="submit"
-                      className="rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
+                      className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
                     >
                       Search Tours
                     </button>
@@ -800,7 +960,7 @@ export function HomeStorefront({
                   className="space-y-4"
                 >
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-slate-200 px-4 py-3">
+                    <div className="mti-search-box rounded-xl border border-slate-200 bg-white px-4 py-3">
                       <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Select Desired Country
                       </span>
@@ -816,7 +976,7 @@ export function HomeStorefront({
                         ))}
                       </select>
                     </div>
-                    <div className="rounded-xl border border-slate-200 px-4 py-3">
+                    <div className="mti-search-box rounded-xl border border-slate-200 bg-white px-4 py-3">
                       <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Visa Type
                       </span>
@@ -835,7 +995,7 @@ export function HomeStorefront({
                   <div className="flex justify-center">
                     <button
                       type="submit"
-                      className="rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
+                      className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-12 py-3 text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
                     >
                       Check Requirements
                     </button>
@@ -886,7 +1046,7 @@ export function HomeStorefront({
               key={card.title}
               type="button"
               onClick={() => setGuideModal({ title: card.title, steps: card.steps })}
-              className={`rounded-xl bg-gradient-to-r ${card.bg} p-5 text-left text-white shadow-sm hover:shadow-md transition-shadow flex items-center justify-between gap-4 cursor-pointer`}
+              className={`mti-card-interactive rounded-xl bg-gradient-to-r ${card.bg} p-5 text-left text-white shadow-sm flex items-center justify-between gap-4 cursor-pointer`}
             >
               <div>
                 <p className="text-base font-bold leading-snug">{card.title}</p>
@@ -976,7 +1136,7 @@ export function HomeStorefront({
           {hotDeals.map((deal) => (
             <div
               key={deal.id}
-              className="group rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-xs hover:shadow-lg transition-all flex flex-col justify-between"
+              className="mti-card-interactive group rounded-2xl bg-white border border-slate-200/90 overflow-hidden shadow-xs flex flex-col justify-between"
             >
               <div>
                 <div className="relative h-40 overflow-hidden bg-slate-100">
@@ -1057,7 +1217,7 @@ export function HomeStorefront({
             <div
               key={pkg.id}
               onClick={() => onSelectTour(pkg)}
-              className="group rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs hover:shadow-lg transition-shadow cursor-pointer flex flex-col justify-between"
+              className="mti-card-interactive group rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs cursor-pointer flex flex-col justify-between"
             >
               <div>
                 <div className="h-44 overflow-hidden bg-slate-100 relative">

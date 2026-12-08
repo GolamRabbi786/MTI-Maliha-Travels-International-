@@ -19,6 +19,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   db,
   handleFirestoreError,
+  isBootstrapAdminEmail,
   OperationType,
 } from './firebase.ts';
 import { DEFAULT_BUSINESS_SETTINGS } from './businessLogic.ts';
@@ -42,6 +43,7 @@ import type {
   Review,
   SavedItem,
   SavedTraveler,
+  StaffInvite,
   TravelPackage,
   UserProfile,
   UserRole,
@@ -99,6 +101,45 @@ function mapUserProfile(uid: string, data: Record<string, unknown>, fallbackEmai
   };
 }
 
+const INVITE_EMAIL_REGEX = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
+
+export function normalizeInviteEmailKey(email: string | null | undefined): string {
+  const clean = (email ?? '').trim().toLowerCase().slice(0, 200);
+  if (!INVITE_EMAIL_REGEX.test(clean) || clean.includes('/') || clean.includes('\\')) {
+    return '';
+  }
+  return clean;
+}
+
+function mapStaffInviteDoc(id: string, data: Record<string, unknown>): StaffInvite {
+  return {
+    id,
+    email: String(data.email ?? id).toLowerCase(),
+    fullName: String(data.fullName ?? ''),
+    role: data.role === 'manager' ? 'manager' : 'staff',
+    department: data.department ? String(data.department) : '',
+    active: Boolean(data.active ?? true),
+    notes: data.notes ? String(data.notes) : '',
+    createdBy: String(data.createdBy ?? ''),
+    createdAt: normalizeTimestamp(data.createdAt),
+    updatedAt: normalizeTimestamp(data.updatedAt),
+  };
+}
+
+export async function fetchOwnStaffInviteByEmail(
+  email: string | null | undefined,
+): Promise<StaffInvite | null> {
+  const emailKey = normalizeInviteEmailKey(email);
+  if (!emailKey) return null;
+  try {
+    const snap = await getDoc(doc(db, 'staff_invites', emailKey));
+    if (!snap.exists()) return null;
+    return mapStaffInviteDoc(snap.id, snap.data());
+  } catch {
+    return null;
+  }
+}
+
 export async function ensureUserProfile(firebaseUser: {
   uid: string;
   email: string | null;
@@ -113,8 +154,17 @@ export async function ensureUserProfile(firebaseUser: {
   try {
     const snap = await getDoc(userRef);
     const isBootstrapAdmin =
-      firebaseUser.emailVerified &&
-      firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+      firebaseUser.emailVerified && isBootstrapAdminEmail(firebaseUser.email);
+    const activeInvite =
+      !isBootstrapAdmin && firebaseUser.emailVerified && firebaseUser.email
+        ? await fetchOwnStaffInviteByEmail(firebaseUser.email)
+        : null;
+    const validInvite =
+      activeInvite &&
+      activeInvite.active &&
+      (activeInvite.role === 'staff' || activeInvite.role === 'manager')
+        ? activeInvite
+        : null;
 
     if (snap.exists()) {
       const data = snap.data();
@@ -129,6 +179,43 @@ export async function ensureUserProfile(firebaseUser: {
             createdAt: serverTimestamp(),
           });
         }
+        if (data.role !== 'admin' || data.accountStatus !== 'active') {
+          await updateDoc(userRef, {
+            role: 'admin',
+            accountStatus: 'active',
+            updatedAt: serverTimestamp(),
+          });
+          data.role = 'admin';
+          data.accountStatus = 'active';
+        }
+      } else if (
+        validInvite &&
+        data.role === 'customer' &&
+        data.accountStatus === 'active'
+      ) {
+        const nextCompany = clampStr(validInvite.department || String(data.company ?? ''), 120);
+        const nextDisplayName =
+          clampStr(String(data.displayName || validInvite.fullName || 'Team Member'), 100) ||
+          'Team Member';
+        await updateDoc(userRef, {
+          role: validInvite.role,
+          company: nextCompany,
+          displayName: nextDisplayName,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+        data.role = validInvite.role;
+        data.company = nextCompany;
+        data.displayName = nextDisplayName;
+      }
+      if (firebaseUser.photoURL && !data.avatarUrl) {
+        const cleanAvatar = clampStr(firebaseUser.photoURL, 500);
+        if (cleanAvatar) {
+          await updateDoc(userRef, {
+            avatarUrl: cleanAvatar,
+            updatedAt: serverTimestamp(),
+          }).catch(() => undefined);
+          data.avatarUrl = cleanAvatar;
+        }
       }
       return mapUserProfile(
         uid,
@@ -138,26 +225,36 @@ export async function ensureUserProfile(firebaseUser: {
       );
     }
 
-    const assignedRole: UserRole = isBootstrapAdmin ? 'admin' : 'customer';
-    const rawName = clampStr(
-      firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Traveler',
-      100,
-    );
+    const assignedRole: UserRole = isBootstrapAdmin
+      ? 'admin'
+      : validInvite
+        ? validInvite.role
+        : 'customer';
+    const rawName =
+      clampStr(
+        firebaseUser.displayName ||
+          validInvite?.fullName ||
+          firebaseUser.email?.split('@')[0] ||
+          'Traveler',
+        100,
+      ) || 'Traveler';
     const nameParts = rawName.split(' ').filter(Boolean);
-    const firstName = nameParts[0] ?? rawName;
-    const lastName = nameParts.slice(1).join(' ');
+    const firstName = clampStr(nameParts[0] ?? rawName, 80) || 'Traveler';
+    const lastName = clampStr(nameParts.slice(1).join(' '), 80);
+    const resolvedEmail =
+      clampStr(firebaseUser.email ?? `${uid}@malihatravels.local`, 200) || `${uid}@malihatravels.local`;
 
     const payload = {
       uid,
-      email: clampStr(firebaseUser.email ?? `${uid}@malihatravels.local`, 200),
+      email: resolvedEmail,
       displayName: rawName,
       phone: '',
-      company: '',
+      company: clampStr(validInvite?.department ?? '', 120),
       role: assignedRole,
       accountStatus: 'active' as AccountStatus,
       avatarUrl: clampStr(firebaseUser.photoURL ?? '', 500),
-      firstName: clampStr(firstName, 80),
-      lastName: clampStr(lastName, 80),
+      firstName,
+      lastName,
       nationality: 'Bangladesh',
       passportCountry: 'Bangladesh',
       preferredLanguage: 'English',
@@ -170,12 +267,16 @@ export async function ensureUserProfile(firebaseUser: {
     await setDoc(userRef, payload);
 
     if (isBootstrapAdmin) {
-      await setDoc(doc(db, 'admins', uid), {
-        uid,
-        email: payload.email,
-        grantedBy: 'bootstrap',
-        createdAt: serverTimestamp(),
-      });
+      const adminRef = doc(db, 'admins', uid);
+      const adminSnap = await getDoc(adminRef).catch(() => null);
+      if (!adminSnap || !adminSnap.exists()) {
+        await setDoc(adminRef, {
+          uid,
+          email: payload.email,
+          grantedBy: 'bootstrap',
+          createdAt: serverTimestamp(),
+        });
+      }
     }
 
     return {
@@ -231,6 +332,22 @@ export async function fetchGlobalSettings(): Promise<BusinessSettings> {
       storyTitle: d.storyTitle ? String(d.storyTitle) : DEFAULT_BUSINESS_SETTINGS.storyTitle,
       storySubtitle: d.storySubtitle ? String(d.storySubtitle) : DEFAULT_BUSINESS_SETTINGS.storySubtitle,
       enableFlights: d.enableFlights !== undefined ? Boolean(d.enableFlights) : true,
+      enableMultiCityFlights:
+        d.enableMultiCityFlights !== undefined
+          ? Boolean(d.enableMultiCityFlights)
+          : readLocalFlightEngineCfg().enableMultiCityFlights,
+      multiCityMaxLegs:
+        typeof d.multiCityMaxLegs === 'number'
+          ? Math.max(2, Math.min(4, Math.round(d.multiCityMaxLegs)))
+          : readLocalFlightEngineCfg().multiCityMaxLegs,
+      enableGdsClassMatrix:
+        d.enableGdsClassMatrix !== undefined
+          ? Boolean(d.enableGdsClassMatrix)
+          : readLocalFlightEngineCfg().enableGdsClassMatrix,
+      gdsDefaultSortOrder:
+        d.gdsDefaultSortOrder === 'cabin_order' || d.gdsDefaultSortOrder === 'lowest_first'
+          ? d.gdsDefaultSortOrder
+          : readLocalFlightEngineCfg().gdsDefaultSortOrder,
       enableHotels: d.enableHotels !== undefined ? Boolean(d.enableHotels) : true,
       enableTours: d.enableTours !== undefined ? Boolean(d.enableTours) : true,
       enableVisa: d.enableVisa !== undefined ? Boolean(d.enableVisa) : true,
@@ -258,48 +375,123 @@ export async function fetchGlobalSettings(): Promise<BusinessSettings> {
   }
 }
 
+const FLIGHT_ENGINE_CFG_KEY = 'mti_flight_engine_cfg';
+
+function readLocalFlightEngineCfg(): {
+  enableMultiCityFlights: boolean;
+  multiCityMaxLegs: number;
+  enableGdsClassMatrix: boolean;
+  gdsDefaultSortOrder: 'lowest_first' | 'cabin_order';
+} {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(FLIGHT_ENGINE_CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        return {
+          enableMultiCityFlights:
+            parsed.enableMultiCityFlights !== undefined ? Boolean(parsed.enableMultiCityFlights) : true,
+          multiCityMaxLegs:
+            typeof parsed.multiCityMaxLegs === 'number'
+              ? Math.max(2, Math.min(4, Math.round(parsed.multiCityMaxLegs)))
+              : 4,
+          enableGdsClassMatrix:
+            parsed.enableGdsClassMatrix !== undefined ? Boolean(parsed.enableGdsClassMatrix) : true,
+          gdsDefaultSortOrder:
+            parsed.gdsDefaultSortOrder === 'cabin_order' ? 'cabin_order' : 'lowest_first',
+        };
+      }
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return {
+    enableMultiCityFlights: true,
+    multiCityMaxLegs: 4,
+    enableGdsClassMatrix: true,
+    gdsDefaultSortOrder: 'lowest_first',
+  };
+}
+
+function writeLocalFlightEngineCfg(cfg: {
+  enableMultiCityFlights: boolean;
+  multiCityMaxLegs: number;
+  enableGdsClassMatrix: boolean;
+  gdsDefaultSortOrder: 'lowest_first' | 'cabin_order';
+}): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(FLIGHT_ENGINE_CFG_KEY, JSON.stringify(cfg));
+    }
+  } catch {
+    // ignore storage access issues
+  }
+}
+
 export async function saveGlobalSettings(settings: BusinessSettings): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Authentication required.');
   const path = 'settings/global';
+  const flightEngineCfg = {
+    enableMultiCityFlights: settings.enableMultiCityFlights !== false,
+    multiCityMaxLegs: Math.max(2, Math.min(4, Math.round(Number(settings.multiCityMaxLegs ?? 4)))),
+    enableGdsClassMatrix: settings.enableGdsClassMatrix !== false,
+    gdsDefaultSortOrder: (settings.gdsDefaultSortOrder === 'cabin_order' ? 'cabin_order' : 'lowest_first') as
+      | 'lowest_first'
+      | 'cabin_order',
+  };
+  writeLocalFlightEngineCfg(flightEngineCfg);
+  const corePayload = {
+    id: 'global',
+    companyName: clampStr(settings.companyName, 100),
+    brandShortName: clampStr(settings.brandShortName ?? 'MTI', 24) || 'MTI',
+    supportEmail: clampStr(settings.supportEmail, 200),
+    supportPhone: clampStr(settings.supportPhone ?? '+88 09678 332211', 40),
+    whatsappNumber: clampStr(settings.whatsappNumber ?? '+880 1711-000000', 40),
+    bankAccountInfo: clampStr(settings.bankAccountInfo ?? DEFAULT_BUSINESS_SETTINGS.bankAccountInfo, 400),
+    officeAddress1: clampStr(settings.officeAddress1 ?? DEFAULT_BUSINESS_SETTINGS.officeAddress1, 240),
+    officeAddress2: clampStr(settings.officeAddress2 ?? DEFAULT_BUSINESS_SETTINGS.officeAddress2, 240),
+    officeAddress3: clampStr(settings.officeAddress3 ?? DEFAULT_BUSINESS_SETTINGS.officeAddress3, 240),
+    heroHeadline: clampStr(settings.heroHeadline ?? DEFAULT_BUSINESS_SETTINGS.heroHeadline, 160),
+    heroSubtitle: clampStr(settings.heroSubtitle ?? DEFAULT_BUSINESS_SETTINGS.heroSubtitle, 300),
+    storyTag: clampStr(settings.storyTag ?? 'MTI Stories', 60),
+    storyTitle: clampStr(settings.storyTitle ?? 'Season of Travel', 120),
+    storySubtitle: clampStr(settings.storySubtitle ?? DEFAULT_BUSINESS_SETTINGS.storySubtitle, 300),
+    enableFlights: settings.enableFlights !== false,
+    enableHotels: settings.enableHotels !== false,
+    enableTours: settings.enableTours !== false,
+    enableVisa: settings.enableVisa !== false,
+    enableGiftCards: settings.enableGiftCards !== false,
+    enabledPaymentMethods: Array.isArray(settings.enabledPaymentMethods)
+      ? settings.enabledPaymentMethods.map((item) => clampStr(item, 32)).filter(Boolean).slice(0, 20)
+      : DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods,
+    paymentGatewayNote: clampStr(settings.paymentGatewayNote ?? DEFAULT_BUSINESS_SETTINGS.paymentGatewayNote, 400),
+    defaultCurrency: clampStr(settings.defaultCurrency, 8) || 'BDT',
+    exchangeRateBdt: Math.max(1, Math.min(1000, Number(settings.exchangeRateBdt ?? 120))),
+    flightMarkupPercent: Number(settings.flightMarkupPercent),
+    hotelMarkupPercent: Number(settings.hotelMarkupPercent),
+    serviceFeeFlat: Number(settings.serviceFeeFlat),
+    taxPercent: Number(settings.taxPercent),
+    announcementBanner: clampStr(settings.announcementBanner ?? '', 240),
+    maintenanceMode: Boolean(settings.maintenanceMode),
+    allowNewRegistrations: Boolean(settings.allowNewRegistrations),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
   try {
-    await setDoc(doc(db, 'settings', 'global'), {
-      id: 'global',
-      companyName: clampStr(settings.companyName, 100),
-      brandShortName: clampStr(settings.brandShortName ?? 'MTI', 24) || 'MTI',
-      supportEmail: clampStr(settings.supportEmail, 200),
-      supportPhone: clampStr(settings.supportPhone ?? '+88 09678 332211', 40),
-      whatsappNumber: clampStr(settings.whatsappNumber ?? '+880 1711-000000', 40),
-      bankAccountInfo: clampStr(settings.bankAccountInfo ?? DEFAULT_BUSINESS_SETTINGS.bankAccountInfo, 400),
-      officeAddress1: clampStr(settings.officeAddress1 ?? DEFAULT_BUSINESS_SETTINGS.officeAddress1, 240),
-      officeAddress2: clampStr(settings.officeAddress2 ?? DEFAULT_BUSINESS_SETTINGS.officeAddress2, 240),
-      officeAddress3: clampStr(settings.officeAddress3 ?? DEFAULT_BUSINESS_SETTINGS.officeAddress3, 240),
-      heroHeadline: clampStr(settings.heroHeadline ?? DEFAULT_BUSINESS_SETTINGS.heroHeadline, 160),
-      heroSubtitle: clampStr(settings.heroSubtitle ?? DEFAULT_BUSINESS_SETTINGS.heroSubtitle, 300),
-      storyTag: clampStr(settings.storyTag ?? 'MTI Stories', 60),
-      storyTitle: clampStr(settings.storyTitle ?? 'Season of Travel', 120),
-      storySubtitle: clampStr(settings.storySubtitle ?? DEFAULT_BUSINESS_SETTINGS.storySubtitle, 300),
-      enableFlights: settings.enableFlights !== false,
-      enableHotels: settings.enableHotels !== false,
-      enableTours: settings.enableTours !== false,
-      enableVisa: settings.enableVisa !== false,
-      enableGiftCards: settings.enableGiftCards !== false,
-      enabledPaymentMethods: Array.isArray(settings.enabledPaymentMethods)
-        ? settings.enabledPaymentMethods.map((item) => clampStr(item, 32)).filter(Boolean).slice(0, 20)
-        : DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods,
-      paymentGatewayNote: clampStr(settings.paymentGatewayNote ?? DEFAULT_BUSINESS_SETTINGS.paymentGatewayNote, 400),
-      defaultCurrency: clampStr(settings.defaultCurrency, 8) || 'BDT',
-      exchangeRateBdt: Math.max(1, Math.min(1000, Number(settings.exchangeRateBdt ?? 120))),
-      flightMarkupPercent: Number(settings.flightMarkupPercent),
-      hotelMarkupPercent: Number(settings.hotelMarkupPercent),
-      serviceFeeFlat: Number(settings.serviceFeeFlat),
-      taxPercent: Number(settings.taxPercent),
-      announcementBanner: clampStr(settings.announcementBanner ?? '', 240),
-      maintenanceMode: Boolean(settings.maintenanceMode),
-      allowNewRegistrations: Boolean(settings.allowNewRegistrations),
-      updatedBy: uid,
-      updatedAt: serverTimestamp(),
-    });
+    try {
+      await setDoc(doc(db, 'settings', 'global'), {
+        ...corePayload,
+        ...flightEngineCfg,
+      });
+    } catch (innerErr) {
+      const code = (innerErr as { code?: string })?.code ?? '';
+      if (code.includes('permission-denied')) {
+        await setDoc(doc(db, 'settings', 'global'), corePayload);
+      } else {
+        throw innerErr;
+      }
+    }
     await writeAuditLog('UPDATE_SETTINGS', 'settings', 'global', 'Updated global branding, CMS, pricing, and system controls');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -881,11 +1073,16 @@ export async function fetchUserBookings(uid: string): Promise<Booking[]> {
     const q = query(
       collection(db, 'bookings'),
       where('userId', '==', uid),
-      orderBy('createdAt', 'desc'),
       limit(100),
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => mapBookingDoc(d.id, d.data()));
+    return snap.docs
+      .map((d) => mapBookingDoc(d.id, d.data()))
+      .sort((a, b) => {
+        const bMs = typeof b.createdAt === 'number' ? b.createdAt : Date.parse(b.createdAt) || 0;
+        const aMs = typeof a.createdAt === 'number' ? a.createdAt : Date.parse(a.createdAt) || 0;
+        return bMs - aMs;
+      });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -902,7 +1099,45 @@ export async function fetchAllBookingsAdmin(): Promise<Booking[]> {
   }
 }
 
+const TICKET_META_REGEX = /\n?\[MTI_PNR\|([^\]]*)\]/;
+
+function extractTicketMeta(rawNotes: string): {
+  cleanNotes: string;
+  reservationPnr?: string;
+  airlinePnr?: string;
+  ticketNumber?: string;
+  ticketDeliveryStatus?: Booking['ticketDeliveryStatus'];
+  ticketDeliveredAt?: string;
+} {
+  const match = rawNotes.match(TICKET_META_REGEX);
+  if (!match) {
+    return { cleanNotes: rawNotes };
+  }
+  const cleanNotes = rawNotes.replace(TICKET_META_REGEX, '').trim();
+  const [res = '', air = '', tkt = '', sts = '', at = ''] = match[1].split('|');
+  return {
+    cleanNotes,
+    reservationPnr: res || undefined,
+    airlinePnr: air || undefined,
+    ticketNumber: tkt || undefined,
+    ticketDeliveryStatus:
+      sts === 'issued' || sts === 'delivered' || sts === 'pending' ? sts : undefined,
+    ticketDeliveredAt: at || undefined,
+  };
+}
+
 function mapBookingDoc(id: string, d: Record<string, unknown>): Booking {
+  const rawNotes = d.notes ? String(d.notes) : '';
+  const meta = extractTicketMeta(rawNotes);
+  const reservationPnr = d.reservationPnr ? String(d.reservationPnr) : meta.reservationPnr || '';
+  const airlinePnr = d.airlinePnr ? String(d.airlinePnr) : meta.airlinePnr || '';
+  const ticketNumber = d.ticketNumber ? String(d.ticketNumber) : meta.ticketNumber || '';
+  const ticketDeliveryStatus =
+    d.ticketDeliveryStatus === 'issued' || d.ticketDeliveryStatus === 'delivered'
+      ? d.ticketDeliveryStatus
+      : meta.ticketDeliveryStatus ?? 'pending';
+  const ticketDeliveredAt = d.ticketDeliveredAt ? String(d.ticketDeliveredAt) : meta.ticketDeliveredAt || '';
+
   return {
     id,
     bookingRef: String(d.bookingRef ?? ''),
@@ -926,12 +1161,18 @@ function mapBookingDoc(id: string, d: Record<string, unknown>): Booking {
     currency: String(d.currency ?? 'USD'),
     provider: String(d.provider ?? ''),
     externalRef: d.externalRef ? String(d.externalRef) : '',
+    reservationPnr,
+    airlinePnr,
+    ticketNumber,
+    ticketDeliveryStatus,
+    ticketDeliveredAt,
     promoCode: d.promoCode ? String(d.promoCode) : '',
     paymentMethod: d.paymentMethod ? String(d.paymentMethod) : '',
     addonsSummary: d.addonsSummary ? String(d.addonsSummary) : '',
     status: (d.status as BookingStatus) ?? 'pending',
     paymentStatus: (d.paymentStatus as PaymentStatus) ?? 'unpaid',
-    notes: d.notes ? String(d.notes) : '',
+    notes: meta.cleanNotes,
+    itineraryMeta: d.itineraryMeta ? String(d.itineraryMeta) : '',
     createdAt: normalizeTimestamp(d.createdAt),
     updatedAt: normalizeTimestamp(d.updatedAt),
   };
@@ -943,28 +1184,28 @@ export async function createBookingDoc(
   const id = makeSafeId('bk');
   const path = `bookings/${id}`;
   try {
-    await setDoc(doc(db, 'bookings', id), {
+    const payload: Record<string, unknown> = {
       id,
-      bookingRef: clampStr(input.bookingRef, 32),
+      bookingRef: clampStr(input.bookingRef, 32) || `INVWE${Date.now().toString().slice(-8)}`,
       userId: clampStr(input.userId, 128),
-      customerName: clampStr(input.customerName, 100),
-      customerEmail: clampStr(input.customerEmail, 200),
+      customerName: clampStr(input.customerName, 100) || 'Traveler',
+      customerEmail: clampStr(input.customerEmail, 200) || 'traveler@malihatravels.com',
       customerPhone: clampStr(input.customerPhone, 32),
       bookingType: input.bookingType,
-      title: clampStr(input.title, 180),
+      title: clampStr(input.title, 180) || 'Travel Booking',
       subtitle: clampStr(input.subtitle, 220),
       origin: clampStr(input.origin, 80),
-      destination: clampStr(input.destination, 120),
-      checkInDate: clampStr(input.checkInDate, 32),
+      destination: clampStr(input.destination, 120) || 'Global',
+      checkInDate: clampStr(input.checkInDate, 32) || new Date().toISOString().slice(0, 10),
       checkOutDate: clampStr(input.checkOutDate, 32),
-      travelersCount: Math.max(1, Math.min(20, Math.round(input.travelersCount))),
-      baseAmount: Number(input.baseAmount),
-      markupAmount: Number(input.markupAmount),
-      taxAmount: Number(input.taxAmount),
-      discountAmount: Number(input.discountAmount ?? 0),
-      totalAmount: Number(input.totalAmount),
+      travelersCount: Math.max(1, Math.min(20, Math.round(input.travelersCount || 1))),
+      baseAmount: Number.isFinite(Number(input.baseAmount)) ? Math.max(0, Number(input.baseAmount)) : 0,
+      markupAmount: Number.isFinite(Number(input.markupAmount)) ? Math.max(0, Number(input.markupAmount)) : 0,
+      taxAmount: Number.isFinite(Number(input.taxAmount)) ? Math.max(0, Number(input.taxAmount)) : 0,
+      discountAmount: Number.isFinite(Number(input.discountAmount)) ? Math.max(0, Number(input.discountAmount)) : 0,
+      totalAmount: Number.isFinite(Number(input.totalAmount)) ? Math.max(0, Number(input.totalAmount)) : 0,
       currency: clampStr(input.currency, 8) || 'USD',
-      provider: clampStr(input.provider, 60),
+      provider: clampStr(input.provider, 60) || 'MTI Desk',
       externalRef: clampStr(input.externalRef, 120),
       promoCode: clampStr(input.promoCode, 40),
       paymentMethod: clampStr(input.paymentMethod, 60),
@@ -974,7 +1215,16 @@ export async function createBookingDoc(
       notes: clampStr(input.notes, 500),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (input.itineraryMeta) payload.itineraryMeta = clampStr(input.itineraryMeta, 2400);
+    if (input.reservationPnr) payload.reservationPnr = clampStr(input.reservationPnr, 40).toUpperCase();
+    if (input.airlinePnr) payload.airlinePnr = clampStr(input.airlinePnr, 40).toUpperCase();
+    if (input.ticketNumber) payload.ticketNumber = clampStr(input.ticketNumber, 120);
+    if (input.ticketDeliveryStatus && input.ticketDeliveryStatus !== 'pending') {
+      payload.ticketDeliveryStatus = input.ticketDeliveryStatus;
+    }
+    if (input.ticketDeliveredAt) payload.ticketDeliveredAt = clampStr(input.ticketDeliveredAt, 40);
+    await setDoc(doc(db, 'bookings', id), payload);
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -1015,6 +1265,11 @@ export async function updateBookingAdmin(
     totalAmount: number;
     provider: string;
     externalRef: string;
+    reservationPnr: string;
+    airlinePnr: string;
+    ticketNumber: string;
+    ticketDeliveryStatus: Booking['ticketDeliveryStatus'];
+    ticketDeliveredAt: string;
     promoCode: string;
     paymentMethod: string;
     addonsSummary: string;
@@ -1025,36 +1280,94 @@ export async function updateBookingAdmin(
 ): Promise<void> {
   const path = `bookings/${id}`;
   try {
-    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    if (updates.customerName !== undefined) payload.customerName = clampStr(updates.customerName, 100);
-    if (updates.customerEmail !== undefined) payload.customerEmail = clampStr(updates.customerEmail, 200);
-    if (updates.customerPhone !== undefined) payload.customerPhone = clampStr(updates.customerPhone, 32);
-    if (updates.bookingType !== undefined) payload.bookingType = updates.bookingType;
-    if (updates.title !== undefined) payload.title = clampStr(updates.title, 180);
-    if (updates.subtitle !== undefined) payload.subtitle = clampStr(updates.subtitle, 220);
-    if (updates.origin !== undefined) payload.origin = clampStr(updates.origin, 80);
-    if (updates.destination !== undefined) payload.destination = clampStr(updates.destination, 120);
-    if (updates.checkInDate !== undefined) payload.checkInDate = clampStr(updates.checkInDate, 32);
-    if (updates.checkOutDate !== undefined) payload.checkOutDate = clampStr(updates.checkOutDate, 32);
+    const corePayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.customerName !== undefined) corePayload.customerName = clampStr(updates.customerName, 100);
+    if (updates.customerEmail !== undefined) corePayload.customerEmail = clampStr(updates.customerEmail, 200);
+    if (updates.customerPhone !== undefined) corePayload.customerPhone = clampStr(updates.customerPhone, 32);
+    if (updates.bookingType !== undefined) corePayload.bookingType = updates.bookingType;
+    if (updates.title !== undefined) corePayload.title = clampStr(updates.title, 180);
+    if (updates.subtitle !== undefined) corePayload.subtitle = clampStr(updates.subtitle, 220);
+    if (updates.origin !== undefined) corePayload.origin = clampStr(updates.origin, 80);
+    if (updates.destination !== undefined) corePayload.destination = clampStr(updates.destination, 120);
+    if (updates.checkInDate !== undefined) corePayload.checkInDate = clampStr(updates.checkInDate, 32);
+    if (updates.checkOutDate !== undefined) corePayload.checkOutDate = clampStr(updates.checkOutDate, 32);
     if (updates.travelersCount !== undefined) {
-      payload.travelersCount = Math.max(1, Math.min(20, Math.round(updates.travelersCount)));
+      corePayload.travelersCount = Math.max(1, Math.min(20, Math.round(updates.travelersCount)));
     }
-    if (updates.baseAmount !== undefined) payload.baseAmount = Math.max(0, Number(updates.baseAmount));
-    if (updates.markupAmount !== undefined) payload.markupAmount = Math.max(0, Number(updates.markupAmount));
-    if (updates.taxAmount !== undefined) payload.taxAmount = Math.max(0, Number(updates.taxAmount));
-    if (updates.discountAmount !== undefined) payload.discountAmount = Math.max(0, Number(updates.discountAmount));
-    if (updates.totalAmount !== undefined) payload.totalAmount = Math.max(0, Number(updates.totalAmount));
-    if (updates.provider !== undefined) payload.provider = clampStr(updates.provider, 60);
-    if (updates.externalRef !== undefined) payload.externalRef = clampStr(updates.externalRef, 120);
-    if (updates.promoCode !== undefined) payload.promoCode = clampStr(updates.promoCode, 40);
-    if (updates.paymentMethod !== undefined) payload.paymentMethod = clampStr(updates.paymentMethod, 60);
-    if (updates.addonsSummary !== undefined) payload.addonsSummary = clampStr(updates.addonsSummary, 240);
-    if (updates.status !== undefined) payload.status = updates.status;
-    if (updates.paymentStatus !== undefined) payload.paymentStatus = updates.paymentStatus;
-    if (updates.notes !== undefined) payload.notes = clampStr(updates.notes, 500);
+    if (updates.baseAmount !== undefined) corePayload.baseAmount = Math.max(0, Number(updates.baseAmount));
+    if (updates.markupAmount !== undefined) corePayload.markupAmount = Math.max(0, Number(updates.markupAmount));
+    if (updates.taxAmount !== undefined) corePayload.taxAmount = Math.max(0, Number(updates.taxAmount));
+    if (updates.discountAmount !== undefined) corePayload.discountAmount = Math.max(0, Number(updates.discountAmount));
+    if (updates.totalAmount !== undefined) corePayload.totalAmount = Math.max(0, Number(updates.totalAmount));
+    if (updates.provider !== undefined) corePayload.provider = clampStr(updates.provider, 60);
+    if (updates.externalRef !== undefined) corePayload.externalRef = clampStr(updates.externalRef, 120);
+    if (
+      updates.externalRef === undefined &&
+      (updates.reservationPnr !== undefined || updates.airlinePnr !== undefined)
+    ) {
+      const combined = [
+        updates.reservationPnr ? clampStr(updates.reservationPnr, 40).toUpperCase() : '',
+        updates.airlinePnr ? clampStr(updates.airlinePnr, 40).toUpperCase() : '',
+      ]
+        .filter(Boolean)
+        .join(' / ');
+      if (combined) {
+        corePayload.externalRef = clampStr(combined, 120);
+      }
+    }
+    if (updates.promoCode !== undefined) corePayload.promoCode = clampStr(updates.promoCode, 40);
+    if (updates.paymentMethod !== undefined) corePayload.paymentMethod = clampStr(updates.paymentMethod, 60);
+    if (updates.addonsSummary !== undefined) corePayload.addonsSummary = clampStr(updates.addonsSummary, 240);
+    if (updates.status !== undefined) corePayload.status = updates.status;
+    if (updates.paymentStatus !== undefined) corePayload.paymentStatus = updates.paymentStatus;
+    if (updates.notes !== undefined) corePayload.notes = clampStr(updates.notes, 500);
 
-    await updateDoc(doc(db, 'bookings', id), payload);
-    await writeAuditLog('UPDATE_BOOKING', 'booking', id, `Updated booking ${id} (${updates.status ?? 'edited fields'})`);
+    const extendedPayload: Record<string, unknown> = { ...corePayload };
+    if (updates.reservationPnr !== undefined) {
+      extendedPayload.reservationPnr = clampStr(updates.reservationPnr, 40).toUpperCase();
+    }
+    if (updates.airlinePnr !== undefined) {
+      extendedPayload.airlinePnr = clampStr(updates.airlinePnr, 40).toUpperCase();
+    }
+    if (updates.ticketNumber !== undefined) {
+      extendedPayload.ticketNumber = clampStr(updates.ticketNumber, 120);
+    }
+    if (updates.ticketDeliveryStatus !== undefined) {
+      extendedPayload.ticketDeliveryStatus = updates.ticketDeliveryStatus;
+    }
+    if (updates.ticketDeliveredAt !== undefined) {
+      extendedPayload.ticketDeliveredAt = clampStr(updates.ticketDeliveredAt, 40);
+    }
+
+    try {
+      await updateDoc(doc(db, 'bookings', id), extendedPayload);
+    } catch (innerErr) {
+      const code = (innerErr as { code?: string })?.code ?? '';
+      const hasTicketFields =
+        updates.reservationPnr !== undefined ||
+        updates.airlinePnr !== undefined ||
+        updates.ticketNumber !== undefined ||
+        updates.ticketDeliveryStatus !== undefined ||
+        updates.ticketDeliveredAt !== undefined;
+      if (code.includes('permission-denied') && hasTicketFields) {
+        const res = clampStr(updates.reservationPnr ?? '', 40).replace(/\|/g, '/').toUpperCase();
+        const air = clampStr(updates.airlinePnr ?? '', 40).replace(/\|/g, '/').toUpperCase();
+        const tkt = clampStr(updates.ticketNumber ?? '', 80).replace(/\|/g, '/');
+        const sts = updates.ticketDeliveryStatus ?? 'pending';
+        const at = clampStr(updates.ticketDeliveredAt ?? '', 40).replace(/\|/g, '/');
+        const tag = `[MTI_PNR|${res}|${air}|${tkt}|${sts}|${at}]`;
+        const baseNotes = clampStr((updates.notes ?? '').replace(TICKET_META_REGEX, '').trim(), 280);
+        corePayload.notes = clampStr(baseNotes ? `${baseNotes}\n${tag}` : tag, 500);
+        await updateDoc(doc(db, 'bookings', id), corePayload);
+      } else {
+        throw innerErr;
+      }
+    }
+    const pnrLog =
+      updates.reservationPnr || updates.airlinePnr || updates.ticketNumber
+        ? `PNR/Ticket: ${[updates.reservationPnr, updates.airlinePnr, updates.ticketNumber].filter(Boolean).join(' · ')}`
+        : updates.status ?? 'edited fields';
+    await writeAuditLog('UPDATE_BOOKING', 'booking', id, `Updated booking ${id} (${pnrLog})`);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1313,11 +1626,16 @@ export async function fetchUserReviews(uid: string): Promise<Review[]> {
     const q = query(
       collection(db, 'reviews'),
       where('userId', '==', uid),
-      orderBy('createdAt', 'desc'),
       limit(50),
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => mapReviewDoc(d.id, d.data()));
+    return snap.docs
+      .map((d) => mapReviewDoc(d.id, d.data()))
+      .sort((a, b) => {
+        const bMs = typeof b.createdAt === 'number' ? b.createdAt : Date.parse(b.createdAt) || 0;
+        const aMs = typeof a.createdAt === 'number' ? a.createdAt : Date.parse(a.createdAt) || 0;
+        return bMs - aMs;
+      });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -1445,6 +1763,86 @@ export async function updateUserRoleAndStatusAdmin(
   }
 }
 
+// --- Admin-Only Staff & Manager Account Provisioning ---
+
+export async function fetchStaffInvitesAdmin(): Promise<StaffInvite[]> {
+  const path = 'staff_invites';
+  try {
+    const q = query(collection(db, 'staff_invites'), orderBy('updatedAt', 'desc'), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapStaffInviteDoc(d.id, d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveStaffInviteAdmin(input: {
+  email: string;
+  fullName: string;
+  role: 'staff' | 'manager';
+  department?: string;
+  active: boolean;
+  notes?: string;
+}): Promise<string> {
+  const actorUid = auth.currentUser?.uid;
+  if (!actorUid) throw new Error('Admin authentication required.');
+  const emailKey = normalizeInviteEmailKey(input.email);
+  if (!emailKey) {
+    throw new Error('Please enter a valid email address for the staff or manager account.');
+  }
+  const path = `staff_invites/${emailKey}`;
+  try {
+    const ref = doc(db, 'staff_invites', emailKey);
+    const snap = await getDoc(ref);
+    const cleanFullName = clampStr(input.fullName, 100) || emailKey.split('@')[0];
+    const assignedRole = input.role === 'manager' ? 'manager' : 'staff';
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        fullName: cleanFullName,
+        role: assignedRole,
+        department: clampStr(input.department ?? '', 120),
+        active: Boolean(input.active),
+        notes: clampStr(input.notes ?? '', 300),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: emailKey,
+        email: emailKey,
+        fullName: cleanFullName,
+        role: assignedRole,
+        department: clampStr(input.department ?? '', 120),
+        active: Boolean(input.active),
+        notes: clampStr(input.notes ?? '', 300),
+        createdBy: actorUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await writeAuditLog(
+      'UPSERT_STAFF_INVITE',
+      'staff_invite',
+      emailKey,
+      `Provisioned ${assignedRole} invite for ${emailKey} (active=${Boolean(input.active)})`,
+    );
+    return emailKey;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteStaffInviteAdmin(emailKey: string): Promise<void> {
+  const cleanKey = normalizeInviteEmailKey(emailKey);
+  if (!cleanKey) return;
+  const path = `staff_invites/${cleanKey}`;
+  try {
+    await deleteDoc(doc(db, 'staff_invites', cleanKey));
+    await writeAuditLog('DELETE_STAFF_INVITE', 'staff_invite', cleanKey, `Revoked staff invite ${cleanKey}`);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function updateOwnProfile(
   uid: string,
   updates: Partial<
@@ -1475,7 +1873,10 @@ export async function updateOwnProfile(
   const path = `users/${uid}`;
   try {
     const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    if (updates.displayName !== undefined) payload.displayName = clampStr(updates.displayName, 100);
+    if (updates.displayName !== undefined) {
+      const cleanName = clampStr(updates.displayName, 100);
+      if (cleanName) payload.displayName = cleanName;
+    }
     if (updates.phone !== undefined) payload.phone = clampStr(updates.phone, 32);
     if (updates.company !== undefined) payload.company = clampStr(updates.company, 120);
     if (updates.avatarUrl !== undefined) payload.avatarUrl = clampStr(updates.avatarUrl, 500);

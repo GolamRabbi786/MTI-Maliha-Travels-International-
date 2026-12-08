@@ -11,15 +11,23 @@ import {
   Info,
   Luggage,
   Plane,
+  Plus,
   ShieldCheck,
   SlidersHorizontal,
   Tag,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { calculateBookingPricing, calculatePromoDiscount, generateBookingRef } from '../lib/businessLogic.ts';
-import { createBookingDoc, fetchUserTravelers } from '../lib/firestoreService.ts';
+import {
+  calculateBookingPricing,
+  calculatePromoDiscount,
+  generateBookingRef,
+  validateBookingInput,
+} from '../lib/businessLogic.ts';
+import { fetchUserTravelers } from '../lib/firestoreService.ts';
+import { buildFlightItineraryMeta } from '../lib/eticketPdf.ts';
 import { formatDurationMinutes } from '../lib/travelNormalizers.ts';
 import type {
   Booking,
@@ -31,6 +39,7 @@ import type {
   SavedTraveler,
 } from '../lib/types.ts';
 import { AirlineLogo } from './AirlineLogo.tsx';
+import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
 import { FlightLocationCombobox, TravelDatePicker } from './SearchControls.tsx';
 import type { FlightSearchParams } from './HomeStorefront.tsx';
 
@@ -63,6 +72,40 @@ function buildFareOptionFromGds(gds: GdsBookingClassAvailability): FlightFareOpt
   };
 }
 
+function addDaysIsoLocal(iso: string, days: number): string {
+  const ms = Date.parse(iso);
+  const base = Number.isNaN(ms) ? Date.now() : ms;
+  return new Date(base + days * 86400000).toISOString().slice(0, 10);
+}
+
+function formatSearchRouteChain(sp: FlightSearchParams): string {
+  if (sp.tripType === 'multicity' && sp.extraLegs && sp.extraLegs.length > 0) {
+    const codes = [sp.origin, sp.destination];
+    for (const leg of sp.extraLegs) {
+      if (codes[codes.length - 1] !== leg.origin) {
+        codes.push(leg.origin);
+      }
+      codes.push(leg.destination);
+    }
+    return codes.join(' → ');
+  }
+  return `${sp.origin} ${sp.tripType === 'roundway' ? '⇄' : '→'} ${sp.destination}`;
+}
+
+function formatFlightRouteChain(flight: FlightResult): string {
+  if (flight.multiLegs && flight.multiLegs.length > 0) {
+    const codes = [flight.multiLegs[0].origin];
+    for (const leg of flight.multiLegs) {
+      if (codes[codes.length - 1] !== leg.origin) {
+        codes.push(leg.origin);
+      }
+      codes.push(leg.destination);
+    }
+    return codes.join(' → ');
+  }
+  return `${flight.origin} ${flight.returnLeg ? '⇄' : '→'} ${flight.destination}`;
+}
+
 interface FlightResultsViewProps {
   searchParams: FlightSearchParams;
   results: FlightResult[];
@@ -84,13 +127,13 @@ export function FlightResultsView({
   onSelectFare,
   onOpenAuth,
 }: FlightResultsViewProps) {
-  const { firebaseUser, promotions, formatPrice, savedItems, toggleSavedItem } = useAuth();
+  const { firebaseUser, promotions, settings, formatPrice, savedItems, toggleSavedItem } = useAuth();
   const [sortBy, setSortBy] = useState<'cheapest' | 'fastest'>('cheapest');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'domestic' | 'international'>('all');
   const [selectedAirlines, setSelectedAirlines] = useState<string[]>([]);
   const [stopsFilter, setStopsFilter] = useState<'all' | 'nonstop' | '1stop' | '2stop'>('all');
   const [timeSlot, setTimeSlot] = useState<'all' | 'morning' | 'afternoon' | 'evening'>('all');
-  const [maxPriceLimit, setMaxPriceLimit] = useState<number>(2500);
+  const [maxPriceLimit, setMaxPriceLimit] = useState<number>(10000);
   const [expandedFlightId, setExpandedFlightId] = useState<string | null>(null);
   const [selectedGdsByFlight, setSelectedGdsByFlight] = useState<Record<string, string>>({});
   const [drawerFlight, setDrawerFlight] = useState<FlightResult | null>(null);
@@ -100,9 +143,19 @@ export function FlightResultsView({
   const [fareDetailModal, setFareDetailModal] = useState<{ flight: FlightResult; fare: FlightFareOption; tab: 'baggage' | 'policies' | 'breakdown' } | null>(null);
   const [exploreFaresModal, setExploreFaresModal] = useState<'table' | 'graph' | null>(null);
 
+  const allowMultiCity = settings.enableMultiCityFlights !== false;
+  const maxExtraLegs = Math.max(1, Math.min(3, (settings.multiCityMaxLegs ?? 4) - 1));
+  const showGdsMatrix = settings.enableGdsClassMatrix !== false;
+
   const getSortedGdsClasses = (flight: FlightResult): GdsBookingClassAvailability[] => {
     const classes = flight.gdsClasses ?? [];
     if (classes.length === 0) return [];
+    if (settings.gdsDefaultSortOrder === 'cabin_order') {
+      const rank: Record<string, number> = { ECO: 0, PEC: 1, BUS: 2, FST: 3 };
+      return [...classes].sort(
+        (a, b) => (rank[a.cabinCode] ?? 0) - (rank[b.cabinCode] ?? 0) || a.totalPrice - b.totalPrice,
+      );
+    }
     return [...classes].sort((a, b) => a.totalPrice - b.totalPrice);
   };
 
@@ -128,6 +181,11 @@ export function FlightResultsView({
   const [quickDate, setQuickDate] = useState(searchParams.departureDate);
   const [quickReturnDate, setQuickReturnDate] = useState(searchParams.returnDate || '');
   const [quickTripType, setQuickTripType] = useState<'oneway' | 'roundway' | 'multicity'>(searchParams.tripType);
+  const [quickExtraLegs, setQuickExtraLegs] = useState<{ origin: string; destination: string; departureDate: string }[]>(
+    searchParams.extraLegs && searchParams.extraLegs.length > 0
+      ? searchParams.extraLegs
+      : [{ origin: searchParams.destination, destination: searchParams.origin === 'DXB' ? 'LHR' : 'DXB', departureDate: addDaysIsoLocal(searchParams.departureDate, 3) }],
+  );
   const [quickAdults, setQuickAdults] = useState(searchParams.adults);
   const [quickCabin, setQuickCabin] = useState(searchParams.cabinClass);
   const [quickTravelerOpen, setQuickTravelerOpen] = useState(false);
@@ -138,6 +196,11 @@ export function FlightResultsView({
     setQuickDate(searchParams.departureDate);
     setQuickReturnDate(searchParams.returnDate || '');
     setQuickTripType(searchParams.tripType);
+    setQuickExtraLegs(
+      searchParams.extraLegs && searchParams.extraLegs.length > 0
+        ? searchParams.extraLegs
+        : [{ origin: searchParams.destination, destination: searchParams.origin === 'DXB' ? 'LHR' : 'DXB', departureDate: addDaysIsoLocal(searchParams.departureDate, 3) }],
+    );
     setQuickAdults(searchParams.adults);
     setQuickCabin(searchParams.cabinClass);
   }, [searchParams]);
@@ -247,6 +310,20 @@ export function FlightResultsView({
     );
   }, [results]);
 
+  const sliderMaxPrice = useMemo(() => {
+    if (results.length === 0) return 2500;
+    const peak = Math.max(
+      ...results.map((r) =>
+        Math.max(r.basePrice, ...(r.gdsClasses ?? []).map((g) => g.totalPrice)),
+      ),
+    );
+    return Math.max(2500, Math.ceil(peak / 100) * 100);
+  }, [results]);
+
+  React.useEffect(() => {
+    setMaxPriceLimit(sliderMaxPrice);
+  }, [sliderMaxPrice]);
+
   // 7-day lowest fare strip around departureDate
   const dateStrip = useMemo(() => {
     const baseMs = Date.parse(searchParams.departureDate) || Date.now();
@@ -299,6 +376,24 @@ export function FlightResultsView({
   }, [filteredResults]);
 
   const buildAdjustedDateParams = (newDepDate: string): FlightSearchParams => {
+    if (searchParams.tripType === 'multicity' && searchParams.extraLegs) {
+      const oldMs = Date.parse(searchParams.departureDate) || Date.now();
+      const newMs = Date.parse(newDepDate) || oldMs;
+      const diffDays = Math.round((newMs - oldMs) / 86400000);
+      let rollingMin = newDepDate;
+      const shiftedExtras = searchParams.extraLegs.map((leg) => {
+        const shifted = addDaysIsoLocal(leg.departureDate, diffDays);
+        const safe = shifted < rollingMin ? addDaysIsoLocal(rollingMin, 2) : shifted;
+        rollingMin = safe;
+        return { ...leg, departureDate: safe };
+      });
+      return {
+        ...searchParams,
+        departureDate: newDepDate,
+        returnDate: '',
+        extraLegs: shiftedExtras,
+      };
+    }
     if (searchParams.tripType !== 'roundway') {
       return { ...searchParams, departureDate: newDepDate, returnDate: '' };
     }
@@ -329,8 +424,8 @@ export function FlightResultsView({
       <div className="bg-gradient-to-r from-[#00026E] via-[#0B177C] to-[#00026E] text-white py-4 shadow-md border-b border-white/10">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-2">
-              {(['oneway', 'roundway'] as const).map((mode) => (
+            <div className="flex flex-wrap items-center gap-2">
+              {(['oneway', 'roundway', ...(allowMultiCity ? (['multicity'] as const) : [])] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
@@ -343,6 +438,18 @@ export function FlightResultsView({
                         setQuickReturnDate(new Date(depMs + 4 * 86400000).toISOString().slice(0, 10));
                       }
                     }
+                    if (mode === 'multicity') {
+                      setQuickExtraLegs((prev) => {
+                        if (prev.length > 0) return prev.slice(0, maxExtraLegs);
+                        return [
+                          {
+                            origin: quickDest,
+                            destination: quickOrigin === 'DXB' ? 'LHR' : 'DXB',
+                            departureDate: addDaysIsoLocal(quickDate, 3),
+                          },
+                        ];
+                      });
+                    }
                   }}
                   className={`px-3 py-1 rounded-full font-bold transition-colors cursor-pointer ${
                     quickTripType === mode
@@ -350,14 +457,18 @@ export function FlightResultsView({
                       : 'bg-white/10 text-blue-100 hover:bg-white/20'
                   }`}
                 >
-                  {mode === 'oneway' ? 'One Way' : 'Round Way'}
+                  {mode === 'oneway' ? 'One Way' : mode === 'roundway' ? 'Round Way' : 'Multi City'}
                 </button>
               ))}
             </div>
             <span className="text-xs text-blue-100 font-semibold tabular-nums">
-              {searchParams.origin} {searchParams.tripType === 'roundway' ? '⇄' : '→'} {searchParams.destination}
+              {formatSearchRouteChain(searchParams)}
               {' · '}
-              {searchParams.tripType === 'roundway' ? 'Round Trip' : 'One Way'}
+              {searchParams.tripType === 'multicity'
+                ? `Multi-City (${1 + (searchParams.extraLegs?.length || 1)} Legs)`
+                : searchParams.tripType === 'roundway'
+                  ? 'Round Trip'
+                  : 'One Way'}
               {' · '}
               {results.length} {results.length === 1 ? 'Flight' : 'Flights'} Available
             </span>
@@ -368,7 +479,7 @@ export function FlightResultsView({
               <FlightLocationCombobox
                 value={quickOrigin}
                 onChange={(code) => setQuickOrigin(code)}
-                label="From"
+                label={quickTripType === 'multicity' ? 'Leg 1 From' : 'From'}
                 excludeCode={quickDest}
                 variant="header"
               />
@@ -379,7 +490,7 @@ export function FlightResultsView({
                   setQuickOrigin(quickDest);
                   setQuickDest(prev);
                 }}
-                className="hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-7 w-7 rounded-full bg-[#FCCD03] text-[#00026E] shadow items-center justify-center z-10 hover:scale-105 transition-transform cursor-pointer"
+                className="mti-swap-btn hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-7 w-7 rounded-full bg-[#FCCD03] text-[#00026E] shadow items-center justify-center z-10 hover:scale-105 cursor-pointer"
                 aria-label="Swap airports"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -387,13 +498,13 @@ export function FlightResultsView({
               <FlightLocationCombobox
                 value={quickDest}
                 onChange={(code) => setQuickDest(code)}
-                label="To"
+                label={quickTripType === 'multicity' ? 'Leg 1 To' : 'To'}
                 excludeCode={quickOrigin}
                 variant="header"
               />
             </div>
 
-            <div className="md:col-span-3">
+            <div className={quickTripType === 'multicity' ? 'md:col-span-4' : 'md:col-span-3'}>
               {quickTripType === 'roundway' ? (
                 <TravelDatePicker
                   mode="range"
@@ -411,18 +522,30 @@ export function FlightResultsView({
                 <TravelDatePicker
                   mode="single"
                   startDate={quickDate}
-                  onChangeSingle={(d) => setQuickDate(d)}
-                  startLabel="Departure"
+                  onChangeSingle={(d) => {
+                    setQuickDate(d);
+                    if (quickTripType === 'multicity') {
+                      setQuickExtraLegs((prev) => {
+                        let rolling = d;
+                        return prev.map((leg) => {
+                          const nextDate = leg.departureDate < rolling ? addDaysIsoLocal(rolling, 3) : leg.departureDate;
+                          rolling = nextDate;
+                          return { ...leg, departureDate: nextDate };
+                        });
+                      });
+                    }
+                  }}
+                  startLabel={quickTripType === 'multicity' ? 'Leg 1 Date' : 'Departure'}
                   variant="header"
                 />
               )}
             </div>
 
-            <div className="md:col-span-2 relative">
+            <div className={quickTripType === 'multicity' ? 'md:col-span-3 relative' : 'md:col-span-2 relative'}>
               <button
                 type="button"
                 onClick={() => setQuickTravelerOpen((o) => !o)}
-                className="w-full h-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 text-left transition-colors cursor-pointer"
+                className="mti-search-box-header w-full h-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-left cursor-pointer"
               >
                 <span className="block text-[10px] font-bold uppercase tracking-wide text-blue-200 flex items-center gap-1">
                   <Users className="h-3 w-3" /> Travelers &amp; Class
@@ -435,7 +558,7 @@ export function FlightResultsView({
                 </span>
               </button>
               {quickTravelerOpen && (
-                <div className="absolute right-0 top-full mt-2 z-50 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 text-slate-900 space-y-3">
+                <div className="mti-dropdown-enter absolute right-0 top-full mt-2 z-50 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 text-slate-900 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#00026E]">Adults</span>
                     <div className="flex items-center gap-2">
@@ -469,35 +592,180 @@ export function FlightResultsView({
               )}
             </div>
 
-            <div className="md:col-span-2 flex">
-              <button
-                type="button"
-                onClick={() => {
-                  const depMs = Date.parse(quickDate) || Date.now();
-                  const retMs = Date.parse(quickReturnDate || '');
-                  const safeReturn =
-                    quickTripType === 'roundway'
-                      ? !quickReturnDate || !retMs || retMs <= depMs
-                        ? new Date(depMs + 4 * 86400000).toISOString().slice(0, 10)
-                        : quickReturnDate
-                      : '';
-                  onReSearch({
-                    ...searchParams,
-                    tripType: quickTripType,
-                    origin: quickOrigin,
-                    destination: quickDest,
-                    departureDate: quickDate,
-                    returnDate: safeReturn,
-                    adults: quickAdults,
-                    cabinClass: quickCabin,
-                  });
-                }}
-                className="w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
-              >
-                Modify Search
-              </button>
-            </div>
+            {quickTripType !== 'multicity' && (
+              <div className="md:col-span-2 flex">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const depMs = Date.parse(quickDate) || Date.now();
+                    const retMs = Date.parse(quickReturnDate || '');
+                    const safeReturn =
+                      quickTripType === 'roundway'
+                        ? !quickReturnDate || !retMs || retMs <= depMs
+                          ? new Date(depMs + 4 * 86400000).toISOString().slice(0, 10)
+                          : quickReturnDate
+                        : '';
+                    onReSearch({
+                      ...searchParams,
+                      tripType: quickTripType,
+                      origin: quickOrigin,
+                      destination: quickDest,
+                      departureDate: quickDate,
+                      returnDate: safeReturn,
+                      adults: quickAdults,
+                      cabinClass: quickCabin,
+                      extraLegs: undefined,
+                    });
+                  }}
+                  className="mti-cta-sheen w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
+                >
+                  Modify Search
+                </button>
+              </div>
+            )}
           </div>
+
+          {quickTripType === 'multicity' && (
+            <div className="pt-2.5 border-t border-white/15 space-y-2.5">
+              {quickExtraLegs.slice(0, maxExtraLegs).map((leg, lIdx) => {
+                const prevDate = lIdx === 0 ? quickDate : quickExtraLegs[lIdx - 1].departureDate;
+                return (
+                  <div key={lIdx} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                    <div className="md:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 relative">
+                      <FlightLocationCombobox
+                        value={leg.origin}
+                        onChange={(code) => {
+                          const next = [...quickExtraLegs];
+                          next[lIdx] = { ...leg, origin: code };
+                          setQuickExtraLegs(next);
+                        }}
+                        label={`Leg ${lIdx + 2} From`}
+                        excludeCode={leg.destination}
+                        variant="header"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...quickExtraLegs];
+                          next[lIdx] = { ...leg, origin: leg.destination, destination: leg.origin };
+                          setQuickExtraLegs(next);
+                        }}
+                        className="mti-swap-btn hidden sm:flex absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-6 w-6 rounded-full bg-[#FCCD03] text-[#00026E] shadow items-center justify-center z-10 cursor-pointer"
+                        aria-label={`Swap Leg ${lIdx + 2}`}
+                      >
+                        <ArrowLeftRight className="h-3 w-3" />
+                      </button>
+                      <FlightLocationCombobox
+                        value={leg.destination}
+                        onChange={(code) => {
+                          const next = [...quickExtraLegs];
+                          next[lIdx] = { ...leg, destination: code };
+                          setQuickExtraLegs(next);
+                        }}
+                        label={`Leg ${lIdx + 2} To`}
+                        excludeCode={leg.origin}
+                        variant="header"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <TravelDatePicker
+                        mode="single"
+                        startDate={leg.departureDate}
+                        minDate={prevDate}
+                        onChangeSingle={(d) => {
+                          const next = [...quickExtraLegs];
+                          next[lIdx] = { ...leg, departureDate: d };
+                          let rolling = d;
+                          for (let j = lIdx + 1; j < next.length; j++) {
+                            if (next[j].departureDate < rolling) {
+                              rolling = addDaysIsoLocal(rolling, 3);
+                              next[j] = { ...next[j], departureDate: rolling };
+                            } else {
+                              rolling = next[j].departureDate;
+                            }
+                          }
+                          setQuickExtraLegs(next);
+                        }}
+                        startLabel={`Leg ${lIdx + 2} Date`}
+                        variant="header"
+                      />
+                    </div>
+                    <div className="md:col-span-3 flex items-center justify-between md:justify-start gap-2">
+                      <span className="text-[11px] font-mono text-blue-200">
+                        Leg {lIdx + 2}: {leg.origin} → {leg.destination}
+                      </span>
+                      {quickExtraLegs.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setQuickExtraLegs(quickExtraLegs.filter((_, i) => i !== lIdx))}
+                          className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-500/80 text-white cursor-pointer"
+                          aria-label={`Remove Leg ${lIdx + 2}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {lIdx === Math.min(quickExtraLegs.length, maxExtraLegs) - 1 && quickExtraLegs.length < maxExtraLegs && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextOrigin = leg.destination;
+                            const nextDest =
+                              nextOrigin === 'DAC'
+                                ? 'DXB'
+                                : nextOrigin === 'DXB'
+                                  ? 'LHR'
+                                  : nextOrigin === 'SIN'
+                                    ? 'DAC'
+                                    : 'SIN';
+                            setQuickExtraLegs([
+                              ...quickExtraLegs,
+                              {
+                                origin: nextOrigin,
+                                destination: nextDest,
+                                departureDate: addDaysIsoLocal(leg.departureDate, 3),
+                              },
+                            ]);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-[11px] font-bold text-[#FCCD03] cursor-pointer"
+                        >
+                          <Plus className="h-3 w-3" /> Add Leg
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Multi-City Modify Search Button Positioned Strictly Below All Selection Fields */}
+              <div className="pt-2.5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+                <p className="text-[11px] text-blue-100 font-semibold tabular-nums">
+                  Multi-City Selection ({1 + Math.min(quickExtraLegs.length, maxExtraLegs)} Legs):{' '}
+                  {[quickOrigin, quickDest, ...quickExtraLegs.slice(0, maxExtraLegs).flatMap((l) => [l.origin, l.destination])]
+                    .filter((c, i, arr) => i === 0 || c !== arr[i - 1])
+                    .join(' → ')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReSearch({
+                      ...searchParams,
+                      tripType: 'multicity',
+                      origin: quickOrigin,
+                      destination: quickDest,
+                      departureDate: quickDate,
+                      returnDate: '',
+                      adults: quickAdults,
+                      cabinClass: quickCabin,
+                      extraLegs: quickExtraLegs.slice(0, maxExtraLegs),
+                    });
+                  }}
+                  className="mti-cta-sheen w-full sm:w-auto rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-8 py-2.5 text-xs sm:text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
+                >
+                  Modify Search
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -561,8 +829,8 @@ export function FlightResultsView({
         <div className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
           <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-[#00026E] text-[#FCCD03] flex items-center justify-center shrink-0">
-                <Plane className="h-5 w-5" />
+              <div className="h-10 w-10 rounded-xl bg-[#00026E] text-[#FCCD03] flex items-center justify-center shrink-0 shadow-xs">
+                {loading ? <InlineSpinner size="md" tone="gold" /> : <Plane className="h-5 w-5" />}
               </div>
               <div>
                 <p className="text-sm font-extrabold text-[#00026E] tabular-nums">
@@ -571,11 +839,13 @@ export function FlightResultsView({
                     : `${filteredResults.length}${filteredResults.length !== results.length ? ` of ${results.length}` : ''} Flights Found`}
                 </p>
                 <p className="text-xs text-slate-600 tabular-nums">
-                  {searchParams.origin} {searchParams.tripType === 'roundway' ? '⇄' : '→'} {searchParams.destination}
+                  {formatSearchRouteChain(searchParams)}
                   {' · '}
-                  {searchParams.tripType === 'roundway'
-                    ? `Round Way (${searchParams.departureDate} to ${searchParams.returnDate})`
-                    : `One Way (${searchParams.departureDate})`}
+                  {searchParams.tripType === 'multicity'
+                    ? `Multi-City (${1 + (searchParams.extraLegs?.length ?? 0)} Legs · ${searchParams.departureDate} to ${searchParams.extraLegs?.[searchParams.extraLegs.length - 1]?.departureDate || searchParams.departureDate})`
+                    : searchParams.tripType === 'roundway'
+                      ? `Round Way (${searchParams.departureDate} to ${searchParams.returnDate})`
+                      : `One Way (${searchParams.departureDate})`}
                   {!loading && results.length > 0 && (
                     <>
                       {' · '}
@@ -654,7 +924,7 @@ export function FlightResultsView({
             <div className="border-t border-slate-200 bg-[#F8FAFC] px-4 py-3.5 overflow-x-auto">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                 <p className="text-xs font-extrabold text-[#00026E]">
-                  Carrier Seat &amp; Stop Distribution ({searchParams.origin} → {searchParams.destination})
+                  Carrier Seat &amp; Stop Distribution ({formatSearchRouteChain(searchParams)})
                 </p>
                 <p className="text-[11px] text-slate-500">
                   Click any airline row to filter results by carrier
@@ -738,7 +1008,9 @@ export function FlightResultsView({
                 <thead className="text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
                   <tr>
                     <th className="py-2 pr-3">Airline &amp; Flight</th>
-                    <th className="py-2 pr-3">Outbound</th>
+                    <th className="py-2 pr-3">
+                      {searchParams.tripType === 'multicity' ? 'Multi-City Legs' : 'Outbound'}
+                    </th>
                     {searchParams.tripType === 'roundway' && <th className="py-2 pr-3">Return</th>}
                     <th className="py-2 pr-3">Stops &amp; Transit Airport</th>
                     <th className="py-2 pr-3">Class &amp; Seats</th>
@@ -751,6 +1023,10 @@ export function FlightResultsView({
                   {filteredResults.map((flt) => {
                     const rowGds = getActiveGdsClass(flt);
                     const rowSortedGds = getSortedGdsClasses(flt);
+                    const rowFlightNums =
+                      flt.multiLegs && flt.multiLegs.length > 0
+                        ? flt.multiLegs.map((lg) => lg.flightNumber).join(' / ')
+                        : flt.flightNumber;
                     return (
                     <tr key={`list_${flt.id}`} className="hover:bg-white transition-colors">
                       <td className="py-2 pr-3">
@@ -759,13 +1035,24 @@ export function FlightResultsView({
                           <div>
                             <span className="font-bold text-[#00026E]">{flt.airline}</span>
                             <span className="block font-mono text-[11px] text-slate-500">
-                              {flt.flightNumber} · {flt.aircraft}
+                              {rowFlightNums} · {flt.aircraft}
                             </span>
                           </div>
                         </div>
                       </td>
                       <td className="py-2 pr-3 font-mono tabular-nums text-slate-700">
-                        {flt.origin} {flt.departureTime.split(' ').pop()} → {flt.destination} {flt.arrivalTime.split(' ').pop()}
+                        {flt.multiLegs && flt.multiLegs.length > 0 ? (
+                          <div className="space-y-0.5 text-[11px]">
+                            {flt.multiLegs.map((lg, lIdx) => (
+                              <div key={`tbl_leg_${flt.id}_${lIdx}`}>
+                                <span className="font-bold text-[#00026E]">L{lIdx + 1}:</span>{' '}
+                                {lg.origin} {lg.departureTime.split(' ').pop()} → {lg.destination} {lg.arrivalTime.split(' ').pop()} ({lg.flightNumber})
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          `${flt.origin} ${flt.departureTime.split(' ').pop()} → ${flt.destination} ${flt.arrivalTime.split(' ').pop()}`
+                        )}
                       </td>
                       {searchParams.tripType === 'roundway' && (
                         <td className="py-2 pr-3 font-mono tabular-nums text-slate-700">
@@ -791,7 +1078,11 @@ export function FlightResultsView({
                         <span className="text-[10px] text-emerald-700 font-bold block">
                           {rowGds?.seatsAvailable ?? flt.availableSeats ?? 9} seats left
                         </span>
-                        {rowSortedGds.length > 0 && (
+                        {rowGds?.legBreakdown && rowGds.legBreakdown.length > 1 ? (
+                          <span className="text-[10px] font-mono text-slate-500 block max-w-[230px] truncate" title={rowGds.legBreakdown.map((lb) => `${lb.legLabel}: ${lb.rbd}${lb.seatsAvailable}`).join(' · ')}>
+                            {rowGds.legBreakdown.map((lb) => `${lb.legLabel}: ${lb.rbd}${lb.seatsAvailable}`).join(' · ')}
+                          </span>
+                        ) : rowSortedGds.length > 0 && (
                           <span className="text-[10px] font-mono text-slate-500 block max-w-[200px] truncate">
                             {rowSortedGds.slice(0, 6).map((g) => `${g.rbd}${g.seatsAvailable}`).join(' ')}
                           </span>
@@ -850,7 +1141,7 @@ export function FlightResultsView({
                   setSelectedAirlines([]);
                   setStopsFilter('all');
                   setTimeSlot('all');
-                  setMaxPriceLimit(2500);
+                  setMaxPriceLimit(sliderMaxPrice);
                 }}
                 className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
               >
@@ -943,9 +1234,9 @@ export function FlightResultsView({
               <input
                 type="range"
                 min={30}
-                max={2000}
+                max={sliderMaxPrice}
                 step={10}
-                value={maxPriceLimit}
+                value={Math.min(maxPriceLimit, sliderMaxPrice)}
                 onChange={(e) => setMaxPriceLimit(Number(e.target.value))}
                 className="w-full accent-[#00026E]"
               />
@@ -1005,16 +1296,11 @@ export function FlightResultsView({
           </div>
 
           {loading ? (
-            <div className="rounded-xl bg-white border border-slate-200 p-10 text-center space-y-3">
-              <Plane className="h-10 w-10 text-[#00026E] mx-auto" />
-              <p className="text-sm font-bold text-[#00026E]">
-                Hang tight! We&apos;re finding the best flight options for you.
-              </p>
-              <div className="max-w-md mx-auto space-y-2 pt-2">
-                <div className="h-4 bg-slate-100 rounded" />
-                <div className="h-4 bg-slate-100 rounded w-5/6 mx-auto" />
-              </div>
-            </div>
+            <AviationLoader
+              mode="flight"
+              title="Searching live airlines & global GDS fares..."
+              subtitle={`Checking ${formatSearchRouteChain(searchParams)} schedules, booking classes (RBD), and instant baggage rules.`}
+            />
           ) : filteredResults.length === 0 ? (
             <div className="rounded-xl bg-white border border-slate-200 p-8 text-center">
               <p className="text-sm font-bold text-[#00026E]">No flights match your current filters.</p>
@@ -1041,102 +1327,134 @@ export function FlightResultsView({
               return (
                 <div
                   key={flight.id}
-                  className="rounded-xl bg-white border border-slate-200 hover:border-[#00026E]/35 shadow-xs hover:shadow-md transition-all overflow-hidden"
+                  className="mti-card-interactive rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden"
                 >
-                  {/* Main Itinerary Row (Supports both One Way and stacked Round Way Outbound + Return legs) */}
+                  {/* Main Itinerary Row (Supports One Way, Round Way Outbound + Return, and Multi-City Leg 1..N) */}
                   <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                     <div className="md:col-span-8 space-y-3.5">
-                      {/* Outbound Leg */}
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                        <div className="sm:col-span-5 flex items-center gap-3.5">
-                          <AirlineLogo code={flight.airlineCode} name={flight.airline} size="xl" />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00026E]">
-                                {flight.returnLeg ? 'Outbound' : 'Departure'}
-                              </span>
-                              <span className="text-slate-300">·</span>
-                              <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                                {flight.departureTime.split(' ')[0]}
-                              </span>
+                      {flight.multiLegs && flight.multiLegs.length > 0 ? (
+                        flight.multiLegs.map((mLeg, mIdx) => {
+                          const legGds = activeGds?.legBreakdown?.[mIdx];
+                          const legRbd = legGds?.rbd ?? displayRbd;
+                          const legSeats = legGds?.seatsAvailable ?? displaySeats;
+                          const legFareBasis = legGds?.fareBasis;
+                          const legCabin = legGds?.cabinName ?? displayCabinName;
+                          const legBaggage = legGds?.checkedBaggage ?? mLeg.checkedBaggage ?? displayChecked;
+                          return (
+                            <div
+                              key={`${flight.id}_mleg_${mIdx}`}
+                              className={`${mIdx > 0 ? 'pt-3 border-t border-dashed border-slate-200' : ''} space-y-2`}
+                            >
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                                <div className="sm:col-span-5 flex items-center gap-3.5">
+                                  <AirlineLogo code={mLeg.airlineCode} name={mLeg.airline} size={mIdx === 0 ? 'xl' : 'lg'} />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00026E]">
+                                        {mLeg.legLabel || `Leg ${mIdx + 1}`} of {flight.multiLegs?.length}
+                                      </span>
+                                      <span className="text-slate-300">·</span>
+                                      <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                        {mLeg.departureTime.split(' ')[0]}
+                                      </span>
+                                    </div>
+                                    <p className="text-sm font-extrabold text-[#00026E] truncate">{mLeg.airline}</p>
+                                    <p className="text-[11px] text-slate-500 truncate">
+                                      {mLeg.flightNumber} · {mLeg.aircraft} · {resolveFlightScope({ ...flight, origin: mLeg.origin, destination: mLeg.destination }) === 'domestic' ? 'Domestic' : 'Int\'l'}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="sm:col-span-7 grid grid-cols-3 items-center text-center">
+                                  <div>
+                                    <p className="text-base font-extrabold text-[#00026E] tabular-nums">
+                                      {mLeg.departureTime.split(' ').pop()}
+                                    </p>
+                                    <p className="text-xs font-bold text-slate-800">{mLeg.origin}</p>
+                                    <p className="text-[10px] text-slate-500 truncate">{mLeg.originCity}</p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                      {formatDurationMinutes(mLeg.durationMinutes)}
+                                    </p>
+                                    <div className="flex items-center gap-1 my-1">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                                      <span className="flex-1 h-px bg-slate-300" />
+                                      <Plane className="h-3.5 w-3.5 text-[#00026E] shrink-0" />
+                                      <span className="flex-1 h-px bg-slate-300" />
+                                      <span className="h-1.5 w-1.5 rounded-full bg-[#00026E]" />
+                                    </div>
+                                    <p className={`text-[10px] font-extrabold ${mLeg.stops === 0 ? 'text-emerald-700' : mLeg.stops === 1 ? 'text-[#00026E]' : 'text-amber-700'}`}>
+                                      {mLeg.stops === 0 ? 'Direct Non-Stop' : `${mLeg.stops} ${mLeg.stops === 1 ? 'Stop' : 'Stops'}`}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-base font-extrabold text-[#00026E] tabular-nums">
+                                      {mLeg.arrivalTime.split(' ').pop()}
+                                    </p>
+                                    <p className="text-xs font-bold text-slate-800">{mLeg.destination}</p>
+                                    <p className="text-[10px] text-slate-500 truncate">{mLeg.destinationCity}</p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50/90 border border-slate-200/80 px-3 py-1.5 text-[11px] tabular-nums">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="font-bold text-[#00026E]">
+                                    {mLeg.legLabel || `Leg ${mIdx + 1}`}: {legCabin} · Class {legRbd}
+                                  </span>
+                                  {legFareBasis && (
+                                    <>
+                                      <span className="text-slate-300">·</span>
+                                      <span className="font-mono text-[10px] text-slate-500">{legFareBasis}</span>
+                                    </>
+                                  )}
+                                  <span className="text-slate-300">·</span>
+                                  <span className={`font-bold ${legSeats <= 3 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                    {legSeats >= 9 ? '9+ Seats' : `${legSeats} Left`}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 text-slate-600 font-medium">
+                                  <span>{legBaggage}</span>
+                                  {typeof legGds?.legTotalPrice === 'number' && (
+                                    <>
+                                      <span className="text-slate-300">·</span>
+                                      <span className="font-bold text-[#00026E]">{formatPrice(legGds.legTotalPrice, flight.currency)}</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              {mLeg.stops > 0 && mLeg.transitSummary && (
+                                <div className="rounded-lg bg-amber-50/70 border border-amber-200/80 px-3 py-1.5 text-[11px] text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                                  <span className="font-extrabold text-amber-800">
+                                    {mLeg.legLabel || `Leg ${mIdx + 1}`} Transit:
+                                  </span>
+                                  <span className="font-medium text-slate-800">{mLeg.transitSummary}</span>
+                                </div>
+                              )}
                             </div>
-                            <p className="text-sm font-extrabold text-[#00026E] truncate">{flight.airline}</p>
-                            <p className="text-[11px] text-slate-500 truncate">
-                              {flight.flightNumber} · {flight.aircraft} · {resolveFlightScope(flight) === 'domestic' ? 'Domestic' : 'Int\'l'}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="sm:col-span-7 grid grid-cols-3 items-center text-center">
-                          <div>
-                            <p className="text-base font-extrabold text-[#00026E] tabular-nums">
-                              {flight.departureTime.split(' ').pop()}
-                            </p>
-                            <p className="text-xs font-bold text-slate-800">{flight.origin}</p>
-                            <p className="text-[10px] text-slate-500 truncate">{flight.originCity}</p>
-                          </div>
-                          <div>
-                            <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                              {formatDurationMinutes(flight.durationMinutes)}
-                            </p>
-                            <div className="flex items-center gap-1 my-1">
-                              <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
-                              <span className="flex-1 h-px bg-slate-300" />
-                              <Plane className="h-3.5 w-3.5 text-[#00026E] shrink-0" />
-                              <span className="flex-1 h-px bg-slate-300" />
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#00026E]" />
-                            </div>
-                            <p className={`text-[10px] font-extrabold ${flight.stops === 0 ? 'text-emerald-700' : flight.stops === 1 ? 'text-[#00026E]' : 'text-amber-700'}`}>
-                              {flight.stops === 0 ? 'Direct Non-Stop' : `${flight.stops} ${flight.stops === 1 ? 'Stop' : 'Stops'}`}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-base font-extrabold text-[#00026E] tabular-nums">
-                              {flight.arrivalTime.split(' ').pop()}
-                            </p>
-                            <p className="text-xs font-bold text-slate-800">{flight.destination}</p>
-                            <p className="text-[10px] text-slate-500 truncate">{flight.destinationCity}</p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Outbound Transit & Layover Summary Line */}
-                      {flight.stops > 0 && (
-                        <div className="rounded-lg bg-amber-50/70 border border-amber-200/80 px-3 py-1.5 text-[11px] text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                          <span className="font-extrabold text-amber-800">
-                            {flight.stops === 1 ? '1 Transit Stop:' : `${flight.stops} Transit Stops:`}
-                          </span>
-                          <span className="font-medium text-slate-800">
-                            {flight.transitSummary || `${flight.stops} connecting stop(s)`}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Return Leg (when Round Way) */}
-                      {flight.returnLeg && (
-                        <div className="pt-3 border-t border-dashed border-slate-200 space-y-2.5">
+                          );
+                        })
+                      ) : (
+                        <>
+                          {/* Outbound Leg */}
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
                             <div className="sm:col-span-5 flex items-center gap-3.5">
-                              <AirlineLogo
-                                code={flight.returnLeg.airlineCode}
-                                name={flight.returnLeg.airline}
-                                size="lg"
-                              />
+                              <AirlineLogo code={flight.airlineCode} name={flight.airline} size="xl" />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
-                                    Return
+                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00026E]">
+                                    {flight.returnLeg ? 'Outbound' : 'Departure'}
                                   </span>
                                   <span className="text-slate-300">·</span>
                                   <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                                    {flight.returnLeg.departureTime.split(' ')[0]}
+                                    {flight.departureTime.split(' ')[0]}
                                   </span>
                                 </div>
-                                <p className="text-sm font-bold text-[#00026E] truncate">
-                                  {flight.returnLeg.airline}
-                                </p>
+                                <p className="text-sm font-extrabold text-[#00026E] truncate">{flight.airline}</p>
                                 <p className="text-[11px] text-slate-500 truncate">
-                                  {flight.returnLeg.flightNumber} · {flight.returnLeg.aircraft}
+                                  {flight.flightNumber} · {flight.aircraft} · {resolveFlightScope(flight) === 'domestic' ? 'Domestic' : 'Int\'l'}
                                 </p>
                               </div>
                             </div>
@@ -1144,43 +1462,158 @@ export function FlightResultsView({
                             <div className="sm:col-span-7 grid grid-cols-3 items-center text-center">
                               <div>
                                 <p className="text-base font-extrabold text-[#00026E] tabular-nums">
-                                  {flight.returnLeg.departureTime.split(' ').pop()}
+                                  {flight.departureTime.split(' ').pop()}
                                 </p>
-                                <p className="text-xs font-bold text-slate-800">{flight.returnLeg.origin}</p>
-                                <p className="text-[10px] text-slate-500 truncate">{flight.returnLeg.originCity}</p>
+                                <p className="text-xs font-bold text-slate-800">{flight.origin}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{flight.originCity}</p>
                               </div>
                               <div>
                                 <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                                  {formatDurationMinutes(flight.returnLeg.durationMinutes)}
+                                  {formatDurationMinutes(flight.durationMinutes)}
                                 </p>
                                 <div className="flex items-center gap-1 my-1">
                                   <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
                                   <span className="flex-1 h-px bg-slate-300" />
-                                  <Plane className="h-3.5 w-3.5 text-blue-700 rotate-180 shrink-0" />
+                                  <Plane className="h-3.5 w-3.5 text-[#00026E] shrink-0" />
                                   <span className="flex-1 h-px bg-slate-300" />
-                                  <span className="h-1.5 w-1.5 rounded-full bg-blue-700" />
+                                  <span className="h-1.5 w-1.5 rounded-full bg-[#00026E]" />
                                 </div>
-                                <p className={`text-[10px] font-extrabold ${flight.returnLeg.stops === 0 ? 'text-emerald-700' : flight.returnLeg.stops === 1 ? 'text-blue-800' : 'text-amber-700'}`}>
-                                  {flight.returnLeg.stops === 0 ? 'Direct Non-Stop' : `${flight.returnLeg.stops} ${flight.returnLeg.stops === 1 ? 'Stop' : 'Stops'}`}
+                                <p className={`text-[10px] font-extrabold ${flight.stops === 0 ? 'text-emerald-700' : flight.stops === 1 ? 'text-[#00026E]' : 'text-amber-700'}`}>
+                                  {flight.stops === 0 ? 'Direct Non-Stop' : `${flight.stops} ${flight.stops === 1 ? 'Stop' : 'Stops'}`}
                                 </p>
                               </div>
                               <div>
                                 <p className="text-base font-extrabold text-[#00026E] tabular-nums">
-                                  {flight.returnLeg.arrivalTime.split(' ').pop()}
+                                  {flight.arrivalTime.split(' ').pop()}
                                 </p>
-                                <p className="text-xs font-bold text-slate-800">{flight.returnLeg.destination}</p>
-                                <p className="text-[10px] text-slate-500 truncate">{flight.returnLeg.destinationCity}</p>
+                                <p className="text-xs font-bold text-slate-800">{flight.destination}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{flight.destinationCity}</p>
                               </div>
                             </div>
                           </div>
 
-                          {flight.returnLeg.stops > 0 && flight.returnLeg.transitSummary && (
-                            <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5 text-[11px] text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-                              <span className="font-bold text-blue-800">Return Transit:</span>
-                              <span>{flight.returnLeg.transitSummary}</span>
+                          {/* Outbound GDS Class Line (for Round Way clarity) */}
+                          {flight.returnLeg && activeGds?.legBreakdown?.[0] && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50/90 border border-slate-200/80 px-3 py-1.5 text-[11px] tabular-nums">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span className="font-bold text-[#00026E]">
+                                  Outbound: {activeGds.legBreakdown[0].cabinName} · Class {activeGds.legBreakdown[0].rbd}
+                                </span>
+                                <span className="text-slate-300">·</span>
+                                <span className="font-mono text-[10px] text-slate-500">{activeGds.legBreakdown[0].fareBasis}</span>
+                                <span className="text-slate-300">·</span>
+                                <span className={`font-bold ${activeGds.legBreakdown[0].seatsAvailable <= 3 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                  {activeGds.legBreakdown[0].seatsAvailable >= 9 ? '9+ Seats' : `${activeGds.legBreakdown[0].seatsAvailable} Left`}
+                                </span>
+                              </div>
+                              <span className="font-bold text-[#00026E]">
+                                {formatPrice(activeGds.legBreakdown[0].legTotalPrice, flight.currency)}
+                              </span>
                             </div>
                           )}
-                        </div>
+
+                          {/* Outbound Transit & Layover Summary Line */}
+                          {flight.stops > 0 && (
+                            <div className="rounded-lg bg-amber-50/70 border border-amber-200/80 px-3 py-1.5 text-[11px] text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                              <span className="font-extrabold text-amber-800">
+                                {flight.stops === 1 ? '1 Transit Stop:' : `${flight.stops} Transit Stops:`}
+                              </span>
+                              <span className="font-medium text-slate-800">
+                                {flight.transitSummary || `${flight.stops} connecting stop(s)`}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Return Leg (when Round Way) */}
+                          {flight.returnLeg && (
+                            <div className="pt-3 border-t border-dashed border-slate-200 space-y-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                                <div className="sm:col-span-5 flex items-center gap-3.5">
+                                  <AirlineLogo
+                                    code={flight.returnLeg.airlineCode}
+                                    name={flight.returnLeg.airline}
+                                    size="lg"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700">
+                                        Return
+                                      </span>
+                                      <span className="text-slate-300">·</span>
+                                      <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                        {flight.returnLeg.departureTime.split(' ')[0]}
+                                      </span>
+                                    </div>
+                                    <p className="text-sm font-bold text-[#00026E] truncate">
+                                      {flight.returnLeg.airline}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 truncate">
+                                      {flight.returnLeg.flightNumber} · {flight.returnLeg.aircraft}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="sm:col-span-7 grid grid-cols-3 items-center text-center">
+                                  <div>
+                                    <p className="text-base font-extrabold text-[#00026E] tabular-nums">
+                                      {flight.returnLeg.departureTime.split(' ').pop()}
+                                    </p>
+                                    <p className="text-xs font-bold text-slate-800">{flight.returnLeg.origin}</p>
+                                    <p className="text-[10px] text-slate-500 truncate">{flight.returnLeg.originCity}</p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                                      {formatDurationMinutes(flight.returnLeg.durationMinutes)}
+                                    </p>
+                                    <div className="flex items-center gap-1 my-1">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                                      <span className="flex-1 h-px bg-slate-300" />
+                                      <Plane className="h-3.5 w-3.5 text-blue-700 rotate-180 shrink-0" />
+                                      <span className="flex-1 h-px bg-slate-300" />
+                                      <span className="h-1.5 w-1.5 rounded-full bg-blue-700" />
+                                    </div>
+                                    <p className={`text-[10px] font-extrabold ${flight.returnLeg.stops === 0 ? 'text-emerald-700' : flight.returnLeg.stops === 1 ? 'text-blue-800' : 'text-amber-700'}`}>
+                                      {flight.returnLeg.stops === 0 ? 'Direct Non-Stop' : `${flight.returnLeg.stops} ${flight.returnLeg.stops === 1 ? 'Stop' : 'Stops'}`}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <p className="text-base font-extrabold text-[#00026E] tabular-nums">
+                                      {flight.returnLeg.arrivalTime.split(' ').pop()}
+                                    </p>
+                                    <p className="text-xs font-bold text-slate-800">{flight.returnLeg.destination}</p>
+                                    <p className="text-[10px] text-slate-500 truncate">{flight.returnLeg.destinationCity}</p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {activeGds?.legBreakdown?.[1] && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50/50 border border-blue-200/70 px-3 py-1.5 text-[11px] tabular-nums">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                    <span className="font-bold text-blue-800">
+                                      Return: {activeGds.legBreakdown[1].cabinName} · Class {activeGds.legBreakdown[1].rbd}
+                                    </span>
+                                    <span className="text-slate-300">·</span>
+                                    <span className="font-mono text-[10px] text-slate-500">{activeGds.legBreakdown[1].fareBasis}</span>
+                                    <span className="text-slate-300">·</span>
+                                    <span className={`font-bold ${activeGds.legBreakdown[1].seatsAvailable <= 3 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                      {activeGds.legBreakdown[1].seatsAvailable >= 9 ? '9+ Seats' : `${activeGds.legBreakdown[1].seatsAvailable} Left`}
+                                    </span>
+                                  </div>
+                                  <span className="font-bold text-blue-900">
+                                    {formatPrice(activeGds.legBreakdown[1].legTotalPrice, flight.currency)}
+                                  </span>
+                                </div>
+                              )}
+
+                              {flight.returnLeg.stops > 0 && flight.returnLeg.transitSummary && (
+                                <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-1.5 text-[11px] text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                                  <span className="font-bold text-blue-800">Return Transit:</span>
+                                  <span>{flight.returnLeg.transitSummary}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
                       )}
 
                       {/* Active Booking Class, Seat Inventory & Baggage Strip */}
@@ -1211,7 +1644,7 @@ export function FlightResultsView({
                       </div>
 
                       {/* GDS Interactive RBD Booking-Class Availability & Pricing Strip */}
-                      {gdsClasses.length > 0 && (
+                      {showGdsMatrix && gdsClasses.length > 0 && (
                         <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-2.5 space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                             <span className="font-extrabold uppercase tracking-wider text-[#00026E]">
@@ -1279,7 +1712,11 @@ export function FlightResultsView({
                     <div className="md:col-span-4 md:border-l md:border-slate-100 md:pl-4 flex flex-col sm:flex-row md:flex-col items-end justify-between gap-2.5">
                       <div className="text-right">
                         <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 block">
-                          {flight.returnLeg ? `Round Trip · Class ${displayRbd}` : `Class ${displayRbd}`}
+                          {flight.multiLegs && flight.multiLegs.length > 0
+                            ? `Multi-City (${flight.multiLegs.length} Legs) · Class ${displayRbd}`
+                            : flight.returnLeg
+                              ? `Round Trip · Class ${displayRbd}`
+                              : `Class ${displayRbd}`}
                           {isLowestActive ? ' · Lowest 1st' : ''}
                         </span>
                         <span className="text-xl font-extrabold text-[#00026E] tabular-nums">
@@ -1301,8 +1738,8 @@ export function FlightResultsView({
                             void toggleSavedItem({
                               id: savedId,
                               itemType: 'flight',
-                              title: `${flight.airline} (${flight.origin} ${flight.returnLeg ? '⇄' : '→'} ${flight.destination})`,
-                              subtitle: `${flight.flightNumber} · Class ${displayRbd} · ${flight.departureTime}`,
+                              title: `${flight.airline} (${formatFlightRouteChain(flight)})`,
+                              subtitle: `${flight.multiLegs?.length ? flight.multiLegs.map((lg) => lg.flightNumber).join(' / ') : flight.flightNumber} · Class ${displayRbd} · ${flight.departureTime}`,
                               price: displayPrice,
                               currency: flight.currency,
                             });
@@ -1455,7 +1892,7 @@ export function FlightResultsView({
                               </p>
                             </div>
                             <span className="text-[11px] font-mono font-bold text-slate-600">
-                              {flight.aircraft} · {flight.returnLeg ? 'Round-Trip Tariff' : 'One-Way Tariff'}
+                              {flight.aircraft} · {flight.multiLegs && flight.multiLegs.length > 0 ? `Multi-City (${flight.multiLegs.length} Legs) Tariff` : flight.returnLeg ? 'Round-Trip Tariff' : 'One-Way Tariff'}
                             </span>
                           </div>
                           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
@@ -1495,7 +1932,12 @@ export function FlightResultsView({
                                         {gds.fareBasis}
                                       </td>
                                       <td className={`py-2 px-3 font-bold ${gds.seatsAvailable <= 3 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                                        {gds.seatStatusText}
+                                        <span>{gds.seatStatusText}</span>
+                                        {gds.legBreakdown && gds.legBreakdown.length > 1 && (
+                                          <span className="block text-[10px] font-mono font-normal text-slate-500 mt-0.5">
+                                            {gds.legBreakdown.map((lb) => `${lb.legLabel}: ${lb.rbd}${lb.seatsAvailable}`).join(' · ')}
+                                          </span>
+                                        )}
                                       </td>
                                       <td className="py-2 px-3 text-[11px] text-slate-600">
                                         {gds.checkedBaggage} · {gds.carryOn}
@@ -1566,13 +2008,17 @@ export function FlightResultsView({
                   <AirlineLogo code={drawerFlight.airlineCode} name={drawerFlight.airline} size="xl" />
                   <div>
                     <p className="text-[11px] uppercase tracking-wider font-bold text-[#FCCD03]">
-                      {drawerFlight.returnLeg ? 'Round Trip Itinerary' : 'One-Way Itinerary'} · {drawerCabin} · Class {drawerRbd}
+                      {drawerFlight.multiLegs && drawerFlight.multiLegs.length > 0
+                        ? `Multi-City Itinerary (${drawerFlight.multiLegs.length} Legs)`
+                        : drawerFlight.returnLeg
+                          ? 'Round Trip Itinerary'
+                          : 'One-Way Itinerary'} · {drawerCabin} · Class {drawerRbd}
                     </p>
                     <h3 className="text-lg font-extrabold tracking-tight mt-0.5">
-                      {drawerFlight.origin} {drawerFlight.returnLeg ? '⇄' : '→'} {drawerFlight.destination}
+                      {formatFlightRouteChain(drawerFlight)}
                     </h3>
                     <p className="text-xs text-blue-100 mt-0.5 tabular-nums">
-                      {drawerFlight.airline} · {drawerFlight.flightNumber} · {drawerFlight.aircraft} · {drawerSeats} Seats Left
+                      {drawerFlight.airline} · {drawerFlight.multiLegs?.length ? drawerFlight.multiLegs.map((lg) => lg.flightNumber).join(' / ') : drawerFlight.flightNumber} · {drawerFlight.aircraft} · {drawerSeats} Seats Left
                     </p>
                   </div>
                 </div>
@@ -1653,76 +2099,136 @@ export function FlightResultsView({
                       </div>
                     </div>
                   )}
-                  {[
-                    {
-                      legTitle: `Outbound (${drawerFlight.origin} → ${drawerFlight.destination})`,
-                      isReturn: false,
-                      stops: drawerFlight.stops,
-                      transitSummary: drawerFlight.transitSummary,
-                      segments:
-                        drawerFlight.segments && drawerFlight.segments.length > 0
-                          ? drawerFlight.segments
-                          : [
+                  {(drawerFlight.multiLegs && drawerFlight.multiLegs.length > 0
+                    ? drawerFlight.multiLegs.map((leg, lIdx) => {
+                        const legGds = activeDrawerGds?.legBreakdown?.[lIdx];
+                        const legRbd = legGds?.rbd ?? drawerRbd;
+                        const legCabin = legGds?.cabinName ?? leg.cabinName ?? drawerCabin;
+                        const legFareBasis = legGds?.fareBasis ?? leg.fareBasis;
+                        const legSeats = legGds?.seatsAvailable ?? drawerSeats;
+                        const legChecked = legGds?.checkedBaggage ?? leg.checkedBaggage ?? activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked ?? '30kg';
+                        const legSegments =
+                          leg.segments && leg.segments.length > 0
+                            ? leg.segments
+                            : [
+                                {
+                                  flightNumber: leg.flightNumber,
+                                  airline: leg.airline,
+                                  airlineCode: leg.airlineCode,
+                                  aircraft: leg.aircraft,
+                                  cabinClass: legCabin,
+                                  bookingCode: legRbd,
+                                  origin: leg.origin,
+                                  originCity: leg.originCity,
+                                  originAirport: leg.originAirport,
+                                  destination: leg.destination,
+                                  destinationCity: leg.destinationCity,
+                                  destinationAirport: leg.destinationAirport,
+                                  departureTime: leg.departureTime,
+                                  arrivalTime: leg.arrivalTime,
+                                  durationMinutes: leg.durationMinutes,
+                                  baggageCarryOn: legGds?.carryOn ?? leg.carryOn ?? drawerFlight.baggageSummary?.carryOn,
+                                  baggageChecked: legChecked,
+                                  seatsLeft: legSeats,
+                                },
+                              ];
+                        return {
+                          legTitle: `${leg.legLabel || `Leg ${lIdx + 1}`}: ${leg.origin} → ${leg.destination}`,
+                          isReturn: false,
+                          stops: leg.stops,
+                          transitSummary: leg.transitSummary,
+                          legRbd,
+                          legCabin,
+                          legFareBasis,
+                          legSeats,
+                          legChecked,
+                          legTotalPrice: legGds?.legTotalPrice ?? leg.legFare,
+                          segments: legSegments,
+                        };
+                      })
+                    : [
+                        {
+                          legTitle: `Outbound (${drawerFlight.origin} → ${drawerFlight.destination})`,
+                          isReturn: false,
+                          stops: drawerFlight.stops,
+                          transitSummary: drawerFlight.transitSummary,
+                          legRbd: activeDrawerGds?.legBreakdown?.[0]?.rbd ?? drawerRbd,
+                          legCabin: activeDrawerGds?.legBreakdown?.[0]?.cabinName ?? drawerCabin,
+                          legFareBasis: activeDrawerGds?.legBreakdown?.[0]?.fareBasis ?? activeDrawerGds?.fareBasis,
+                          legSeats: activeDrawerGds?.legBreakdown?.[0]?.seatsAvailable ?? drawerSeats,
+                          legChecked: activeDrawerGds?.legBreakdown?.[0]?.checkedBaggage ?? activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked ?? '30kg',
+                          legTotalPrice: activeDrawerGds?.legBreakdown?.[0]?.legTotalPrice,
+                          segments:
+                            drawerFlight.segments && drawerFlight.segments.length > 0
+                              ? drawerFlight.segments
+                              : [
+                                  {
+                                    flightNumber: drawerFlight.flightNumber,
+                                    airline: drawerFlight.airline,
+                                    airlineCode: drawerFlight.airlineCode,
+                                    aircraft: drawerFlight.aircraft,
+                                    cabinClass: activeDrawerGds?.legBreakdown?.[0]?.cabinName ?? drawerCabin,
+                                    bookingCode: activeDrawerGds?.legBreakdown?.[0]?.rbd ?? drawerRbd,
+                                    origin: drawerFlight.origin,
+                                    originCity: drawerFlight.originCity,
+                                    originAirport: drawerFlight.originAirport,
+                                    destination: drawerFlight.destination,
+                                    destinationCity: drawerFlight.destinationCity,
+                                    destinationAirport: drawerFlight.destinationAirport,
+                                    departureTime: drawerFlight.departureTime,
+                                    arrivalTime: drawerFlight.arrivalTime,
+                                    durationMinutes: drawerFlight.durationMinutes,
+                                    baggageCarryOn: activeDrawerGds?.carryOn ?? drawerFlight.baggageSummary?.carryOn,
+                                    baggageChecked: activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked,
+                                    seatsLeft: activeDrawerGds?.legBreakdown?.[0]?.seatsAvailable ?? drawerSeats,
+                                  },
+                                ],
+                        },
+                        ...(drawerFlight.returnLeg
+                          ? [
                               {
-                                flightNumber: drawerFlight.flightNumber,
-                                airline: drawerFlight.airline,
-                                airlineCode: drawerFlight.airlineCode,
-                                aircraft: drawerFlight.aircraft,
-                                cabinClass: drawerFlight.cabinName || drawerFlight.cabinClass,
-                                bookingCode: drawerFlight.bookingCode || 'Y',
-                                origin: drawerFlight.origin,
-                                originCity: drawerFlight.originCity,
-                                originAirport: drawerFlight.originAirport,
-                                destination: drawerFlight.destination,
-                                destinationCity: drawerFlight.destinationCity,
-                                destinationAirport: drawerFlight.destinationAirport,
-                                departureTime: drawerFlight.departureTime,
-                                arrivalTime: drawerFlight.arrivalTime,
-                                durationMinutes: drawerFlight.durationMinutes,
-                                baggageCarryOn: drawerFlight.baggageSummary?.carryOn,
-                                baggageChecked: drawerFlight.baggageSummary?.checked,
-                                seatsLeft: drawerFlight.availableSeats,
+                                legTitle: `Return (${drawerFlight.returnLeg.origin} → ${drawerFlight.returnLeg.destination})`,
+                                isReturn: true,
+                                stops: drawerFlight.returnLeg.stops,
+                                transitSummary: drawerFlight.returnLeg.transitSummary,
+                                legRbd: activeDrawerGds?.legBreakdown?.[1]?.rbd ?? drawerRbd,
+                                legCabin: activeDrawerGds?.legBreakdown?.[1]?.cabinName ?? drawerCabin,
+                                legFareBasis: activeDrawerGds?.legBreakdown?.[1]?.fareBasis ?? activeDrawerGds?.fareBasis,
+                                legSeats: activeDrawerGds?.legBreakdown?.[1]?.seatsAvailable ?? drawerSeats,
+                                legChecked: activeDrawerGds?.legBreakdown?.[1]?.checkedBaggage ?? activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked ?? '30kg',
+                                legTotalPrice: activeDrawerGds?.legBreakdown?.[1]?.legTotalPrice,
+                                segments:
+                                  drawerFlight.returnLeg.segments && drawerFlight.returnLeg.segments.length > 0
+                                    ? drawerFlight.returnLeg.segments
+                                    : [
+                                        {
+                                          flightNumber: drawerFlight.returnLeg.flightNumber,
+                                          airline: drawerFlight.returnLeg.airline,
+                                          airlineCode: drawerFlight.returnLeg.airlineCode,
+                                          aircraft: drawerFlight.returnLeg.aircraft,
+                                          cabinClass: activeDrawerGds?.legBreakdown?.[1]?.cabinName ?? drawerCabin,
+                                          bookingCode: activeDrawerGds?.legBreakdown?.[1]?.rbd ?? drawerRbd,
+                                          origin: drawerFlight.returnLeg.origin,
+                                          originCity: drawerFlight.returnLeg.originCity,
+                                          originAirport: drawerFlight.returnLeg.originAirport,
+                                          destination: drawerFlight.returnLeg.destination,
+                                          destinationCity: drawerFlight.returnLeg.destinationCity,
+                                          destinationAirport: drawerFlight.returnLeg.destinationAirport,
+                                          departureTime: drawerFlight.returnLeg.departureTime,
+                                          arrivalTime: drawerFlight.returnLeg.arrivalTime,
+                                          durationMinutes: drawerFlight.returnLeg.durationMinutes,
+                                          baggageCarryOn: activeDrawerGds?.carryOn ?? drawerFlight.baggageSummary?.carryOn,
+                                          baggageChecked: activeDrawerGds?.checkedBaggage ?? drawerFlight.baggageSummary?.checked,
+                                          seatsLeft: activeDrawerGds?.legBreakdown?.[1]?.seatsAvailable ?? drawerSeats,
+                                        },
+                                      ],
                               },
-                            ],
-                    },
-                    ...(drawerFlight.returnLeg
-                      ? [
-                          {
-                            legTitle: `Return (${drawerFlight.returnLeg.origin} → ${drawerFlight.returnLeg.destination})`,
-                            isReturn: true,
-                            stops: drawerFlight.returnLeg.stops,
-                            transitSummary: drawerFlight.returnLeg.transitSummary,
-                            segments:
-                              drawerFlight.returnLeg.segments && drawerFlight.returnLeg.segments.length > 0
-                                ? drawerFlight.returnLeg.segments
-                                : [
-                                    {
-                                      flightNumber: drawerFlight.returnLeg.flightNumber,
-                                      airline: drawerFlight.returnLeg.airline,
-                                      airlineCode: drawerFlight.returnLeg.airlineCode,
-                                      aircraft: drawerFlight.returnLeg.aircraft,
-                                      cabinClass: drawerFlight.cabinName || drawerFlight.cabinClass,
-                                      bookingCode: drawerFlight.bookingCode || 'Y',
-                                      origin: drawerFlight.returnLeg.origin,
-                                      originCity: drawerFlight.returnLeg.originCity,
-                                      originAirport: drawerFlight.returnLeg.originAirport,
-                                      destination: drawerFlight.returnLeg.destination,
-                                      destinationCity: drawerFlight.returnLeg.destinationCity,
-                                      destinationAirport: drawerFlight.returnLeg.destinationAirport,
-                                      departureTime: drawerFlight.returnLeg.departureTime,
-                                      arrivalTime: drawerFlight.returnLeg.arrivalTime,
-                                      durationMinutes: drawerFlight.returnLeg.durationMinutes,
-                                      baggageCarryOn: drawerFlight.baggageSummary?.carryOn,
-                                      baggageChecked: drawerFlight.baggageSummary?.checked,
-                                      seatsLeft: drawerFlight.availableSeats,
-                                    },
-                                  ],
-                          },
-                        ]
-                      : []),
-                  ].map((group) => (
+                            ]
+                          : []),
+                      ]
+                  ).map((group) => (
                     <div key={group.legTitle} className="rounded-xl bg-white border border-slate-200 p-4 space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                         <div>
                           <p className={`font-extrabold ${group.isReturn ? 'text-blue-800' : 'text-[#00026E]'}`}>
                             {group.legTitle}
@@ -1731,9 +2237,14 @@ export function FlightResultsView({
                             {group.transitSummary || (group.stops === 0 ? 'Direct Non-Stop Service' : `${group.stops} Connecting Stop(s)`)}
                           </p>
                         </div>
-                        <span className={`font-mono font-bold ${group.stops === 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
-                          {group.stops === 0 ? 'Direct Non-Stop' : `${group.stops} ${group.stops === 1 ? 'Stop' : 'Stops'}`}
-                        </span>
+                        <div className="text-right tabular-nums">
+                          <span className={`font-mono font-bold block ${group.stops === 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {group.stops === 0 ? 'Direct Non-Stop' : `${group.stops} ${group.stops === 1 ? 'Stop' : 'Stops'}`}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            Class {group.legRbd} · {group.legSeats} Left{typeof group.legTotalPrice === 'number' ? ` · ${formatPrice(group.legTotalPrice, drawerFlight.currency)}` : ''}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="space-y-4">
@@ -1748,16 +2259,16 @@ export function FlightResultsView({
                                       {seg.airline} · {seg.flightNumber}
                                     </p>
                                     <p className="text-[11px] text-slate-500">
-                                      {seg.aircraft || drawerFlight.aircraft} · {seg.cabinClass || drawerFlight.cabinClass} ({seg.bookingCode || 'Y'})
+                                      {seg.aircraft || drawerFlight.aircraft} · {group.legCabin} ({group.legRbd}){group.legFareBasis ? ` · ${group.legFareBasis}` : ''}
                                     </p>
                                   </div>
                                 </div>
                                 <div className="text-right text-[11px] tabular-nums">
                                   <span className="font-bold text-emerald-700 block">
-                                    {seg.seatsLeft ?? drawerFlight.availableSeats ?? 9} seats left
+                                    {group.legSeats} seats left
                                   </span>
                                   <span className="text-slate-500">
-                                    {seg.baggageChecked || drawerFlight.baggageSummary?.checked || '30kg'}
+                                    {group.legChecked}
                                   </span>
                                 </div>
                               </div>
@@ -1862,13 +2373,63 @@ export function FlightResultsView({
                           GDS Booking Class Seat &amp; Price Matrix
                         </h4>
                         <p className="text-[11px] text-slate-500">
-                          {drawerFlight.airline} ({drawerFlight.aircraft}) · {drawerFlight.returnLeg ? 'Round-Trip' : 'One-Way'} RBD Inventory
+                          {drawerFlight.airline} ({drawerFlight.aircraft}) · {drawerFlight.multiLegs && drawerFlight.multiLegs.length > 0 ? `Multi-City (${drawerFlight.multiLegs.length} Legs)` : drawerFlight.returnLeg ? 'Round-Trip' : 'One-Way'} RBD Inventory
                         </p>
                       </div>
                       <span className="text-xs font-extrabold text-emerald-700 tabular-nums">
                         Active: {drawerCabin} ({drawerRbd}) · {drawerSeats} Left
                       </span>
                     </div>
+
+                    {activeDrawerGds?.legBreakdown && activeDrawerGds.legBreakdown.length > 1 && (
+                      <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-extrabold text-[#00026E]">
+                            Active Class {drawerRbd} — Per-Leg GDS Details ({activeDrawerGds.legBreakdown.length} Segments)
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-600">{activeDrawerGds.fareBasis}</span>
+                        </div>
+                        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                          <table className="w-full text-[11px] text-left">
+                            <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                              <tr>
+                                <th className="py-1.5 px-2.5">Leg &amp; Route</th>
+                                <th className="py-1.5 px-2.5">Flight</th>
+                                <th className="py-1.5 px-2.5">RBD / Fare Basis</th>
+                                <th className="py-1.5 px-2.5">Seats</th>
+                                <th className="py-1.5 px-2.5">Baggage</th>
+                                <th className="py-1.5 px-2.5 text-right">Leg Fare</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 tabular-nums">
+                              {activeDrawerGds.legBreakdown.map((lb) => (
+                                <tr key={`drw_lb_${lb.legIndex}`}>
+                                  <td className="py-1.5 px-2.5 font-bold text-[#00026E]">
+                                    <span className="block">{lb.legLabel}</span>
+                                    <span className="font-mono text-[10px] text-slate-500">{lb.route}</span>
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-700">
+                                    <span className="font-mono font-semibold block">{lb.flightNumber}</span>
+                                    <span className="text-[10px] text-slate-500 truncate max-w-[110px] block">{lb.airline}</span>
+                                  </td>
+                                  <td className="py-1.5 px-2.5">
+                                    <span className="font-mono font-extrabold text-[#00026E] block">Class {lb.rbd}</span>
+                                    <span className="font-mono text-[10px] text-slate-500">{lb.fareBasis}</span>
+                                  </td>
+                                  <td className={`py-1.5 px-2.5 font-bold ${lb.seatsAvailable <= 3 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                    {lb.seatsAvailable} Left
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-600">{lb.checkedBaggage}</td>
+                                  <td className="py-1.5 px-2.5 text-right font-extrabold text-[#00026E]">
+                                    {formatPrice(lb.legTotalPrice, drawerFlight.currency)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
 
                     {drawerGdsList.length > 0 ? (
                       <div className="space-y-4">
@@ -1912,6 +2473,11 @@ export function FlightResultsView({
                                         <p className="text-[11px] text-slate-600 mt-0.5">
                                           {gds.checkedBaggage} · {gds.carryOn} · {gds.refundPolicyNote}
                                         </p>
+                                        {gds.legBreakdown && gds.legBreakdown.length > 1 && (
+                                          <p className="text-[10px] font-mono text-slate-500 mt-1 tabular-nums">
+                                            {gds.legBreakdown.map((lb) => `${lb.legLabel} (${lb.route}): ${lb.rbd}${lb.seatsAvailable}`).join(' · ')}
+                                          </p>
+                                        )}
                                       </div>
                                       <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
                                         <div className="text-right">
@@ -2020,18 +2586,28 @@ export function FlightResultsView({
                     </div>
                     <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
                       <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
-                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Checked Baggage</span>
+                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Checked Baggage (Class {drawerRbd})</span>
                         <span className="font-extrabold text-[#00026E] mt-0.5 block">
-                          {drawerFlight.baggageSummary?.checked || '30kg Checked'}
+                          {activeDrawerGds?.checkedBaggage || drawerFlight.baggageSummary?.checked || '30kg Checked'}
                         </span>
                       </div>
                       <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
-                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Carry-On Cabin</span>
+                        <span className="text-[10px] uppercase tracking-wider text-slate-400 font-bold block">Carry-On Cabin (Class {drawerRbd})</span>
                         <span className="font-extrabold text-[#00026E] mt-0.5 block">
-                          {drawerFlight.baggageSummary?.carryOn || '7kg Cabin'}
+                          {activeDrawerGds?.carryOn || drawerFlight.baggageSummary?.carryOn || '7kg Cabin'}
                         </span>
                       </div>
                     </div>
+                    {activeDrawerGds?.legBreakdown && activeDrawerGds.legBreakdown.length > 1 && (
+                      <div className="pt-2 border-t border-slate-100 space-y-1 text-[11px] tabular-nums">
+                        {activeDrawerGds.legBreakdown.map((lb) => (
+                          <div key={`bag_lb_${lb.legIndex}`} className="flex items-center justify-between text-slate-600">
+                            <span className="font-semibold text-[#00026E]">{lb.legLabel} ({lb.route} · Class {lb.rbd})</span>
+                            <span>{lb.checkedBaggage} · {lb.carryOn}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {[...(drawerFlight.fareOptions ?? [])].sort((a, b) => a.totalPrice - b.totalPrice).map((tier, tIdx) => (
@@ -2082,15 +2658,42 @@ export function FlightResultsView({
 
               {drawerTab === 'breakdown' && (
                 <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
-                  <h4 className="font-extrabold text-[#00026E] text-sm">
-                    {drawerFlight.returnLeg ? 'Round-Trip Base Breakdown' : 'One-Way Fare Breakdown'}
-                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="font-extrabold text-[#00026E] text-sm">
+                      {drawerFlight.multiLegs && drawerFlight.multiLegs.length > 0
+                        ? `Multi-City (${drawerFlight.multiLegs.length} Legs) Fare Breakdown`
+                        : drawerFlight.returnLeg
+                          ? 'Round-Trip Base Breakdown'
+                          : 'One-Way Fare Breakdown'}
+                    </h4>
+                    <span className="text-[11px] font-mono font-bold text-[#00026E]">
+                      Class {drawerRbd}{activeDrawerGds?.fareBasis ? ` · ${activeDrawerGds.fareBasis}` : ''}
+                    </span>
+                  </div>
                   <div className="space-y-2 text-xs">
+                    {activeDrawerGds?.legBreakdown && activeDrawerGds.legBreakdown.length > 1 && (
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 mb-2">
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                          Per-Leg Fare Allocation (Class {drawerRbd})
+                        </p>
+                        {activeDrawerGds.legBreakdown.map((lb) => (
+                          <div key={`brk_lb_${lb.legIndex}`} className="flex justify-between text-[11px] tabular-nums">
+                            <span className="text-slate-700 font-medium">
+                              {lb.legLabel} ({lb.route} · {lb.flightNumber} · Class {lb.rbd})
+                            </span>
+                            <span className="font-bold text-[#00026E]">
+                              {formatPrice(lb.legTotalPrice, drawerFlight.currency)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex justify-between">
-                      <span className="text-slate-600">Base Airfare (1 Adult)</span>
+                      <span className="text-slate-600">Base Airfare (1 Adult · Class {drawerRbd})</span>
                       <span className="font-bold text-slate-900 tabular-nums">
                         {formatPrice(
-                          Math.round((drawerFlight.basePrice - (drawerFlight.taxAmount ?? drawerFlight.basePrice * 0.25)) * 100) / 100,
+                          activeDrawerGds?.baseFare ??
+                            Math.round((drawerFlight.basePrice - (drawerFlight.taxAmount ?? drawerFlight.basePrice * 0.25)) * 100) / 100,
                           drawerFlight.currency,
                         )}
                       </span>
@@ -2098,18 +2701,23 @@ export function FlightResultsView({
                     <div className="flex justify-between">
                       <span className="text-slate-600">Airport Taxes &amp; Carrier Fees</span>
                       <span className="font-bold text-slate-900 tabular-nums">
-                        {formatPrice(drawerFlight.taxAmount ?? Math.round(drawerFlight.basePrice * 0.25 * 100) / 100, drawerFlight.currency)}
+                        {formatPrice(
+                          activeDrawerGds?.taxFare ??
+                            drawerFlight.taxAmount ??
+                            Math.round(drawerFlight.basePrice * 0.25 * 100) / 100,
+                          drawerFlight.currency,
+                        )}
                       </span>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-slate-200 font-extrabold text-[#00026E]">
-                      <span>Starting Total ({searchParams.adults + searchParams.children} Traveler{(searchParams.adults + searchParams.children) > 1 ? 's' : ''})</span>
+                      <span>Total ({searchParams.adults + searchParams.children} Traveler{(searchParams.adults + searchParams.children) > 1 ? 's' : ''})</span>
                       <span className="tabular-nums">
-                        {formatPrice(drawerFlight.basePrice * Math.max(1, searchParams.adults + searchParams.children), drawerFlight.currency)}
+                        {formatPrice(drawerPrice * Math.max(1, searchParams.adults + searchParams.children), drawerFlight.currency)}
                       </span>
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
-                    {drawerFlight.refundable
+                    {(activeDrawerGds?.refundable ?? drawerFlight.refundable)
                       ? 'Eligible for partial refund and date modification subject to airline policy.'
                       : 'Promotional non-refundable fare tier.'}
                   </p>
@@ -2121,7 +2729,11 @@ export function FlightResultsView({
             <div className="border-t border-slate-200 bg-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">
               <div>
                 <p className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
-                  {drawerFlight.returnLeg ? `Round Trip · Class ${drawerRbd}` : `Class ${drawerRbd} (${drawerSeats} Seats Left)`}
+                  {drawerFlight.multiLegs && drawerFlight.multiLegs.length > 0
+                    ? `Multi-City (${drawerFlight.multiLegs.length} Legs) · Class ${drawerRbd}`
+                    : drawerFlight.returnLeg
+                      ? `Round Trip · Class ${drawerRbd}`
+                      : `Class ${drawerRbd} (${drawerSeats} Seats Left)`}
                 </p>
                 <p className="text-lg font-extrabold text-[#00026E] tabular-nums">
                   {formatPrice(drawerPrice, drawerFlight.currency)}
@@ -2226,7 +2838,7 @@ export function FlightResultsView({
           <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-base font-extrabold text-[#00026E]">
-                Explore Fares — {searchParams.origin} → {searchParams.destination}
+                Explore Fares — {formatSearchRouteChain(searchParams)}
               </h3>
               <button type="button" onClick={() => setExploreFaresModal(null)} className="cursor-pointer"><X className="h-5 w-5" /></button>
             </div>
@@ -2316,7 +2928,7 @@ interface FlightCheckoutViewProps {
   searchParams: FlightSearchParams;
   onBack: () => void;
   onRequireAuth: () => void;
-  onBookingCreated: (booking: Booking) => void;
+  onProceedToPayment: (draftBooking: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>) => void;
 }
 
 export function FlightCheckoutView({
@@ -2325,7 +2937,7 @@ export function FlightCheckoutView({
   searchParams,
   onBack,
   onRequireAuth,
-  onBookingCreated,
+  onProceedToPayment,
 }: FlightCheckoutViewProps) {
   const { firebaseUser, userProfile, settings, promotions, formatPrice } = useAuth();
   const [savedTravelers, setSavedTravelers] = useState<SavedTraveler[]>([]);
@@ -2346,7 +2958,6 @@ export function FlightCheckoutView({
     smsWeather: true,
   });
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   React.useEffect(() => {
@@ -2354,6 +2965,20 @@ export function FlightCheckoutView({
       void fetchUserTravelers(firebaseUser.uid).then(setSavedTravelers).catch(() => {});
     }
   }, [firebaseUser]);
+
+  React.useEffect(() => {
+    if (!firstName && (userProfile?.firstName || userProfile?.displayName)) {
+      setFirstName(userProfile?.firstName || userProfile?.displayName?.split(' ')[0] || '');
+    }
+    if (!lastName && (userProfile?.lastName || userProfile?.displayName)) {
+      setLastName(userProfile?.lastName || userProfile?.displayName?.split(' ').slice(1).join(' ') || '');
+    }
+    if (!email && (userProfile?.email || firebaseUser?.email)) {
+      setEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+    if (!phone && userProfile?.phone) setPhone(userProfile.phone);
+    if (!passportNumber && userProfile?.passportNumber) setPassportNumber(userProfile.passportNumber);
+  }, [userProfile, firebaseUser, firstName, lastName, email, phone, passportNumber]);
 
   const activePromo: Promotion | null = useMemo(
     () =>
@@ -2412,7 +3037,7 @@ export function FlightCheckoutView({
     setPromoFeedback(found.secret ? `VIP code ${found.code} applied!` : `Promo ${found.code} applied!`);
   };
 
-  const handleConfirmBooking = async () => {
+  const handleConfirmBooking = () => {
     setError('');
     if (!firebaseUser) {
       setReviewModalOpen(false);
@@ -2424,54 +3049,53 @@ export function FlightCheckoutView({
       setReviewModalOpen(false);
       return;
     }
-    setSubmitting(true);
-    try {
-      const bookingRef = generateBookingRef();
-      const addonsList = Object.entries(addons)
-        .filter(([, v]) => v)
-        .map(([k]) => k)
-        .join(', ');
-      const fullName = `${title} ${firstName} ${lastName}`.trim();
-      const payload: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'> = {
-        bookingRef,
-        userId: firebaseUser.uid,
-        customerName: fullName,
-        customerEmail: email.trim(),
-        customerPhone: phone.trim(),
-        bookingType: 'flight',
-        title: `${flight.airline} (${flight.origin} ${flight.returnLeg ? '⇄' : '→'} ${flight.destination})`,
-        subtitle: `${flight.flightNumber}${flight.returnLeg ? ` / ${flight.returnLeg.flightNumber}` : ''} · ${fare.tierName}`,
-        origin: flight.origin,
-        destination: flight.destination,
-        checkInDate: searchParams.departureDate,
-        checkOutDate: searchParams.returnDate || flight.returnDate || '',
-        travelersCount,
-        baseAmount: pricing.baseAmount,
-        markupAmount: pricing.markupAmount,
-        taxAmount: pricing.taxAmount,
-        discountAmount: pricing.discountAmount,
-        totalAmount: pricing.totalAmount,
-        currency: 'USD',
-        provider: flight.provider,
-        promoCode: activePromo?.code || '',
-        addonsSummary: addonsList,
-        status: 'pending',
-        paymentStatus: 'unpaid',
-        notes: passportNumber ? `Passport: ${passportNumber}` : 'Standard E-Ticket Request',
-      };
-      const id = await createBookingDoc(payload);
-      setReviewModalOpen(false);
-      onBookingCreated({
-        ...payload,
-        id,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save booking.');
-    } finally {
-      setSubmitting(false);
-    }
+
+    const bookingRef = generateBookingRef();
+    const addonsList = Object.entries(addons)
+      .filter(([, v]) => v)
+      .map(([k]) => k)
+      .join(', ');
+    const fullName = `${title} ${firstName} ${lastName}`.trim();
+    const routeChain = formatFlightRouteChain(flight);
+    const flightNumbersSummary =
+      flight.multiLegs && flight.multiLegs.length > 0
+        ? flight.multiLegs.map((lg) => `${lg.origin}-${lg.destination}:${lg.flightNumber}`).join(', ')
+        : `${flight.flightNumber}${flight.returnLeg ? ` / ${flight.returnLeg.flightNumber}` : ''}`;
+    const lastMultiDate =
+      flight.multiLegs && flight.multiLegs.length > 0
+        ? flight.multiLegs[flight.multiLegs.length - 1].departureTime.split(' ')[0] || ''
+        : '';
+    const payload: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'> = {
+      bookingRef,
+      userId: firebaseUser.uid,
+      customerName: fullName,
+      customerEmail: email.trim(),
+      customerPhone: phone.trim(),
+      bookingType: 'flight',
+      title: `${flight.airline} (${routeChain})`.slice(0, 175),
+      subtitle: `${flightNumbersSummary} · ${fare.tierName}${fare.rbd ? ` (${fare.rbd})` : ''}${fare.fareBasis ? ` · ${fare.fareBasis}` : ''} · ${fare.checkedBaggage}`.slice(0, 215),
+      origin: (flight.multiLegs?.[0]?.origin || flight.origin).slice(0, 80),
+      destination: (flight.multiLegs?.[flight.multiLegs.length - 1]?.destination || flight.destination).slice(0, 120),
+      checkInDate: searchParams.departureDate.slice(0, 32),
+      checkOutDate: (searchParams.returnDate || flight.returnDate || lastMultiDate || '').slice(0, 32),
+      travelersCount,
+      baseAmount: pricing.baseAmount,
+      markupAmount: pricing.markupAmount,
+      taxAmount: pricing.taxAmount,
+      discountAmount: pricing.discountAmount,
+      totalAmount: pricing.totalAmount,
+      currency: 'USD',
+      provider: flight.provider,
+      ticketDeliveryStatus: 'pending',
+      promoCode: activePromo?.code || '',
+      addonsSummary: addonsList,
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      notes: `${flight.multiLegs?.length ? `Multi-City ${flight.multiLegs.length} Legs (${routeChain}). ` : flight.returnLeg ? `Round Trip (${flight.departureTime} / Return ${flight.returnLeg.departureTime}). ` : `One Way (${flight.departureTime} → ${flight.arrivalTime}). `}${passportNumber ? `Passport: ${passportNumber}` : 'Standard E-Ticket Request'}`.slice(0, 480),
+      itineraryMeta: buildFlightItineraryMeta(flight, fare),
+    };
+    setReviewModalOpen(false);
+    onProceedToPayment(payload);
   };
 
   return (
@@ -2488,41 +3112,71 @@ export function FlightCheckoutView({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <h2 className="text-base font-extrabold text-[#00026E]">Review Your Booking</h2>
                 <span className="text-xs font-bold text-slate-600 tabular-nums">
-                  {flight.returnLeg ? 'Round Trip · ' : ''}{fare.tierName}
+                  {flight.multiLegs && flight.multiLegs.length > 0
+                    ? `Multi-City (${flight.multiLegs.length} Legs) · `
+                    : flight.returnLeg
+                      ? 'Round Trip · '
+                      : ''}
+                  {fare.tierName}
                   {fare.fareBasis ? ` · ${fare.fareBasis}` : ''}
                   {typeof fare.seatsAvailable === 'number' ? ` · ${fare.seatsAvailable} Seats Left` : ''}
                 </span>
               </div>
               <div className="mt-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <AirlineLogo code={flight.airlineCode} name={flight.airline} size="lg" />
-                    <div>
-                      <p className="text-sm font-extrabold text-[#00026E]">
-                        {flight.returnLeg ? 'Outbound: ' : ''}
-                        {flight.origin} → {flight.destination} · {flight.airline} ({flight.flightNumber})
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                        Departure: {flight.departureTime} · Duration: {formatDurationMinutes(flight.durationMinutes)} · Baggage: {fare.checkedBaggage}
-                        {fare.rbd ? ` · Class ${fare.rbd}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                {flight.returnLeg && (
-                  <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-dashed border-slate-200">
-                    <div className="flex items-center gap-3">
-                      <AirlineLogo code={flight.returnLeg.airlineCode} name={flight.returnLeg.airline} size="lg" />
-                      <div>
-                        <p className="text-sm font-extrabold text-blue-800">
-                          Return: {flight.returnLeg.origin} → {flight.returnLeg.destination} · {flight.returnLeg.airline} ({flight.returnLeg.flightNumber})
-                        </p>
-                        <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                          Return: {flight.returnLeg.departureTime} · Duration: {formatDurationMinutes(flight.returnLeg.durationMinutes)} · Baggage: {fare.checkedBaggage}
-                        </p>
+                {flight.multiLegs && flight.multiLegs.length > 0 ? (
+                  flight.multiLegs.map((mLeg, mIdx) => (
+                    <div
+                      key={`chk_mleg_${mIdx}`}
+                      className={`flex flex-wrap items-center justify-between gap-4 ${mIdx > 0 ? 'pt-3 border-t border-dashed border-slate-200' : ''}`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <AirlineLogo code={mLeg.airlineCode} name={mLeg.airline} size="lg" />
+                        <div>
+                          <p className="text-sm font-extrabold text-[#00026E]">
+                            {mLeg.legLabel || `Leg ${mIdx + 1}`}: {mLeg.origin} → {mLeg.destination} · {mLeg.airline} ({mLeg.flightNumber})
+                          </p>
+                          <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                            Departure: {mLeg.departureTime} · Duration: {formatDurationMinutes(mLeg.durationMinutes)} · Baggage: {mLeg.checkedBaggage || fare.checkedBaggage}
+                            {fare.rbd ? ` · Class ${fare.rbd}` : ''}
+                          </p>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  ))
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <AirlineLogo code={flight.airlineCode} name={flight.airline} size="lg" />
+                        <div>
+                          <p className="text-sm font-extrabold text-[#00026E]">
+                            {flight.returnLeg ? 'Outbound: ' : ''}
+                            {flight.origin} → {flight.destination} · {flight.airline} ({flight.flightNumber})
+                          </p>
+                          <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                            Departure: {flight.departureTime} · Duration: {formatDurationMinutes(flight.durationMinutes)} · Baggage: {fare.checkedBaggage}
+                            {fare.rbd ? ` · Class ${fare.rbd}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    {flight.returnLeg && (
+                      <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-dashed border-slate-200">
+                        <div className="flex items-center gap-3">
+                          <AirlineLogo code={flight.returnLeg.airlineCode} name={flight.returnLeg.airline} size="lg" />
+                          <div>
+                            <p className="text-sm font-extrabold text-blue-800">
+                              Return: {flight.returnLeg.origin} → {flight.returnLeg.destination} · {flight.returnLeg.airline} ({flight.returnLeg.flightNumber})
+                            </p>
+                            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                              Return: {flight.returnLeg.departureTime} · Duration: {formatDurationMinutes(flight.returnLeg.durationMinutes)} · Baggage: {fare.checkedBaggage}
+                              {fare.rbd ? ` · Class ${fare.rbd}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -2747,8 +3401,18 @@ export function FlightCheckoutView({
               <button
                 type="button"
                 onClick={() => {
-                  if (!firstName.trim() || !lastName.trim() || !email.trim()) {
-                    setError('Please enter traveler name and email before continuing.');
+                  if (!firstName.trim() || !lastName.trim()) {
+                    setError('Please enter both given name and surname before continuing.');
+                    return;
+                  }
+                  const check = validateBookingInput({
+                    customerName: `${firstName.trim()} ${lastName.trim()}`,
+                    customerEmail: email.trim(),
+                    checkInDate: searchParams.departureDate,
+                    travelersCount,
+                  });
+                  if (!check.valid) {
+                    setError(check.errors[0]);
                     return;
                   }
                   setError('');
@@ -2774,16 +3438,21 @@ export function FlightCheckoutView({
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs space-y-1.5">
               <p><strong>Traveler:</strong> {title} {firstName} {lastName}</p>
               <p>
-                <strong>Route:</strong> {flight.origin} {flight.returnLeg ? '⇄' : '→'} {flight.destination} ({flight.flightNumber}
-                {flight.returnLeg ? ` / ${flight.returnLeg.flightNumber}` : ''})
+                <strong>Route:</strong> {formatFlightRouteChain(flight)} (
+                {flight.multiLegs && flight.multiLegs.length > 0
+                  ? flight.multiLegs.map((lg) => lg.flightNumber).join(' / ')
+                  : `${flight.flightNumber}${flight.returnLeg ? ` / ${flight.returnLeg.flightNumber}` : ''}`}
+                )
               </p>
               <p>
                 <strong>Fare Class:</strong> {fare.tierName}
                 {fare.fareBasis ? ` · ${fare.fareBasis}` : ''}
               </p>
               <p>
-                <strong>Date:</strong> {searchParams.departureDate}
-                {flight.returnLeg ? ` — Return ${flight.returnDate || searchParams.returnDate}` : ''}
+                <strong>Date:</strong>{' '}
+                {flight.multiLegs && flight.multiLegs.length > 0
+                  ? flight.multiLegs.map((lg) => `${lg.legLabel || lg.origin}: ${lg.departureTime.split(' ')[0]}`).join(' · ')
+                  : `${searchParams.departureDate}${flight.returnLeg ? ` — Return ${flight.returnDate || searchParams.returnDate}` : ''}`}
               </p>
               <p><strong>Payable:</strong> {formatPrice(pricing.totalAmount)}</p>
             </div>
@@ -2797,12 +3466,11 @@ export function FlightCheckoutView({
               </button>
               <button
                 type="button"
-                disabled={submitting}
                 onClick={handleConfirmBooking}
-                className="flex-1 rounded-lg bg-[#00026E] py-2.5 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="mti-cta-sheen flex-1 rounded-lg bg-[#00026E] py-2.5 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Check className="h-4 w-4" />
-                <span>{submitting ? 'Creating...' : 'Confirm & Pay'}</span>
+                <span>Proceed to Payment</span>
               </button>
             </div>
           </div>

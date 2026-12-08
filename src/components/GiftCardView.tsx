@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { generateBookingRef } from '../lib/businessLogic.ts';
 import type { Booking } from '../lib/types.ts';
 import { PaymentLogo } from './PaymentLogos.tsx';
+import { ServiceEmblem } from './BrandEmblems.tsx';
 
 interface GiftCardViewProps {
   onProceedToPayment: (draftBooking: Omit<Booking, 'id' | 'createdAt' | 'updatedAt'>) => void;
@@ -103,8 +104,9 @@ export function GiftCardView({ onProceedToPayment }: GiftCardViewProps) {
       <section className="relative overflow-hidden bg-gradient-to-br from-[#00026E] via-[#0B1D8F] to-[#1E3A8A] text-white py-12 sm:py-16">
         <div className="max-w-[1180px] mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-3 text-center lg:text-left">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.2em] text-[#FCCD03]">
-              <Gift className="h-4 w-4" /> {settings.brandShortName || 'MTI'} Gift Vouchers
+            <span className="inline-flex items-center justify-center lg:justify-start gap-2.5 text-xs font-extrabold uppercase tracking-[0.2em] text-[#FCCD03]">
+              <ServiceEmblem id="giftcard" active size="md" className="bg-white/15" />
+              <span>{settings.brandShortName || 'MTI'} Gift Vouchers</span>
             </span>
             <h1 className="text-3xl sm:text-4xl font-extrabold leading-tight">
               The finest gifts are memories waiting to take flight

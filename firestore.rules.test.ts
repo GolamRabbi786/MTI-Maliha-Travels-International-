@@ -12,6 +12,9 @@ test('firestore.rules enforces default-deny catch-all and rules_version 2', () =
 test('firestore.rules includes validation helpers and path ID hardening on every entity', () => {
   for (const helper of [
     'isValidId(',
+    'isValidEmailDocId(',
+    'isManager(',
+    'isStaff(',
     'isValidUserProfile(',
     'isValidSavedTraveler(',
     'isValidSavedItem(',
@@ -25,6 +28,7 @@ test('firestore.rules includes validation helpers and path ID hardening on every
     'isValidReview(',
     'isValidSettings(',
     'isValidAuditLog(',
+    'isValidStaffInvite(',
   ]) {
     assert.ok(rulesContent.includes(helper), `Missing helper: ${helper}`);
   }
@@ -38,7 +42,10 @@ test('firestore.rules forbids client-side list scraping and enforces verified em
 
 test('firestore.rules blocks immutable audit log tampering, non-owner profile escalation, and customer booking price edits', () => {
   assert.match(rulesContent, /match \/audit_logs\/\{logId\}[\s\S]*allow update, delete: if false;/);
+  assert.match(rulesContent, /match \/staff_invites\/\{emailKey\}[\s\S]*allow list: if isAdmin\(\);/);
   assert.ok(rulesContent.includes("incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])"));
   assert.ok(rulesContent.includes('incoming().role == existing().role'));
   assert.ok(rulesContent.includes('incoming().accountStatus == existing().accountStatus'));
+  assert.ok(rulesContent.includes("request.auth.token.email == 'abubokkor3.1416@gmail.com'"));
+  assert.ok(rulesContent.includes("'itineraryMeta'"));
 });

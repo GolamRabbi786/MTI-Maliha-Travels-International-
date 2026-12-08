@@ -19,7 +19,11 @@ import { TourDetailsView, TourResultsView } from './components/TourViews.tsx';
 import { VisaView } from './components/VisaView.tsx';
 import { PaymentGatewayView } from './components/PaymentGatewayView.tsx';
 import { AdminDashboard } from './components/AdminDashboard.tsx';
-import { mapManualFlightToResult } from './lib/travelNormalizers.ts';
+import { ManagerPortal } from './components/ManagerPortal.tsx';
+import { StaffPortal } from './components/StaffPortal.tsx';
+import { ensureGlobalAirportsLoaded } from './lib/iataDirectory.ts';
+import { buildMultiCityManualFlights, mapManualFlightToResult } from './lib/travelNormalizers.ts';
+import { applyMotionMode, getMotionMode } from './components/BrandEmblems.tsx';
 import type {
   Booking,
   FlightFareOption,
@@ -30,7 +34,12 @@ import type {
 } from './lib/types.ts';
 
 function MTIAppShell() {
-  const { settings, isStaffOrAdmin, manualFlights } = useAuth();
+  React.useEffect(() => {
+    applyMotionMode(getMotionMode());
+    void ensureGlobalAirportsLoaded();
+  }, []);
+
+  const { settings, isAdmin, isManager, isStaff, isStaffOrAdmin, manualFlights } = useAuth();
   const [route, setRoute] = useState<AppRoute>('home');
   const [homeServiceTab, setHomeServiceTab] = useState<'flight' | 'hotel' | 'tour'>('flight');
   const [profileSection, setProfileSection] = useState<ProfileSection>('personal');
@@ -61,6 +70,34 @@ function MTIAppShell() {
   const flightResults = React.useMemo(() => {
     const o = flightParams.origin.trim().toUpperCase();
     const d = flightParams.destination.trim().toUpperCase();
+    const isMultiCity = flightParams.tripType === 'multicity';
+
+    if (isMultiCity) {
+      const allLegs = [
+        {
+          origin: o,
+          destination: d,
+          departureDate: flightParams.departureDate,
+        },
+        ...(flightParams.extraLegs ?? []).map((leg) => ({
+          origin: leg.origin.trim().toUpperCase(),
+          destination: leg.destination.trim().toUpperCase(),
+          departureDate: leg.departureDate,
+        })),
+      ].filter((leg) => leg.origin && leg.destination && leg.origin !== leg.destination && leg.departureDate);
+
+      const customMulti = buildMultiCityManualFlights({
+        manualFlights,
+        legs: allLegs,
+        cabinClass: flightParams.cabinClass,
+      });
+      const seen = new Set(customMulti.map((f) => `${f.flightNumber}_${f.departureTime}_multicity`));
+      const mergedApi = apiFlightResults.filter(
+        (f) => !seen.has(`${f.flightNumber}_${f.departureTime}_${f.tripType || 'multicity'}`),
+      );
+      return [...customMulti, ...mergedApi];
+    }
+
     const isRoundWay = flightParams.tripType === 'roundway';
     const effectiveReturnDate =
       flightParams.returnDate ||
@@ -101,6 +138,8 @@ function MTIAppShell() {
     flightParams.departureDate,
     flightParams.returnDate,
     flightParams.tripType,
+    flightParams.cabinClass,
+    flightParams.extraLegs,
   ]);
 
   // Hotel Search & Selection State
@@ -144,7 +183,12 @@ function MTIAppShell() {
   };
 
   const runFlightSearch = async (params: FlightSearchParams) => {
-    const isRoundWay = params.tripType === 'roundway';
+    const allowMultiCity = settings.enableMultiCityFlights !== false;
+    const maxExtraLegs = Math.max(1, Math.min(3, (settings.multiCityMaxLegs ?? 4) - 1));
+    const effectiveTripType =
+      params.tripType === 'multicity' && !allowMultiCity ? 'oneway' : params.tripType;
+    const isRoundWay = effectiveTripType === 'roundway';
+    const isMultiCity = effectiveTripType === 'multicity';
     const depMs = Date.parse(params.departureDate) || Date.now();
     const validReturn =
       isRoundWay && (!params.returnDate || Date.parse(params.returnDate) <= depMs)
@@ -152,9 +196,42 @@ function MTIAppShell() {
         : isRoundWay
           ? params.returnDate
           : '';
+
+    let normalizedExtraLegs = params.extraLegs;
+    if (isMultiCity) {
+      const rawExtras =
+        params.extraLegs && params.extraLegs.length > 0
+          ? params.extraLegs
+          : [
+              {
+                origin: params.destination.toUpperCase(),
+                destination: params.origin.toUpperCase() === 'DXB' ? 'LHR' : 'DXB',
+                departureDate: new Date(depMs + 3 * 86400000).toISOString().slice(0, 10),
+              },
+            ];
+      let prevDateMs = depMs;
+      normalizedExtraLegs = rawExtras.slice(0, maxExtraLegs).map((leg, idx) => {
+        const legMs = Date.parse(leg.departureDate);
+        const safeMs = !Number.isNaN(legMs) && legMs >= prevDateMs ? legMs : prevDateMs + (idx === 0 ? 3 : 2) * 86400000;
+        prevDateMs = safeMs;
+        const oCode = (leg.origin || params.destination).trim().toUpperCase().slice(0, 3);
+        let dCode = (leg.destination || params.origin).trim().toUpperCase().slice(0, 3);
+        if (dCode === oCode) dCode = oCode === 'DAC' ? 'DXB' : 'DAC';
+        return {
+          origin: oCode,
+          destination: dCode,
+          departureDate: new Date(safeMs).toISOString().slice(0, 10),
+        };
+      });
+    }
+
     const normalizedParams: FlightSearchParams = {
       ...params,
+      tripType: effectiveTripType,
+      origin: params.origin.trim().toUpperCase().slice(0, 3),
+      destination: params.destination.trim().toUpperCase().slice(0, 3),
       returnDate: validReturn,
+      extraLegs: isMultiCity ? normalizedExtraLegs : undefined,
     };
 
     setFlightParams(normalizedParams);
@@ -174,11 +251,28 @@ function MTIAppShell() {
       if (isRoundWay && normalizedParams.returnDate) {
         qs.set('returnDate', normalizedParams.returnDate);
       }
+      if (isMultiCity && normalizedParams.extraLegs) {
+        const allLegs = [
+          {
+            origin: normalizedParams.origin,
+            destination: normalizedParams.destination,
+            departureDate: normalizedParams.departureDate,
+          },
+          ...normalizedParams.extraLegs,
+        ];
+        qs.set('legs', JSON.stringify(allLegs));
+      }
       const res = await fetch(`/api/flights/search?${qs.toString()}`);
       const data = await res.json();
-      setApiFlightResults(Array.isArray(data.results) ? data.results : []);
-      setFlightLive(Boolean(data.live));
-      setFlightNote('');
+      if (!res.ok) {
+        setApiFlightResults([]);
+        setFlightLive(false);
+        setFlightNote(String(data?.error || 'Unable to search flights.'));
+      } else {
+        setApiFlightResults(Array.isArray(data.results) ? data.results : []);
+        setFlightLive(Boolean(data.live));
+        setFlightNote('');
+      }
     } catch {
       setApiFlightResults([]);
       setFlightNote('Network error searching flights.');
@@ -304,9 +398,9 @@ function MTIAppShell() {
                 setAuthMode('signin');
                 setAuthModalOpen(true);
               }}
-              onBookingCreated={(bk) => {
-                setPaymentBooking(bk);
-                setPaymentDraft(undefined);
+              onProceedToPayment={(draft) => {
+                setPaymentBooking(undefined);
+                setPaymentDraft(draft);
                 navigate('payment');
               }}
             />
@@ -437,7 +531,11 @@ function MTIAppShell() {
             />
           )}
 
-          {route === 'admin' && <AdminDashboard />}
+          {route === 'staff' && (isStaff ? <StaffPortal /> : <AdminDashboard />)}
+
+          {route === 'manager' && (isManager ? <ManagerPortal /> : <AdminDashboard />)}
+
+          {route === 'admin' && (isAdmin ? <AdminDashboard /> : isManager ? <ManagerPortal /> : isStaff ? <StaffPortal /> : <AdminDashboard />)}
         </main>
       )}
 

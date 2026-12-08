@@ -29,7 +29,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'mdharunorroshid2000786@gmail.com';
+      return isVerified() && (
+        request.auth.token.email == 'abubokkor3.1416@gmail.com' ||
+        request.auth.token.email == 'mdharunorroshid2000786@gmail.com'
+      );
     }
 
     function isAdmin() {
@@ -146,7 +149,8 @@ service cloud.firestore {
           'bookingType', 'title', 'subtitle', 'origin', 'destination',
           'checkInDate', 'checkOutDate', 'travelersCount',
           'baseAmount', 'markupAmount', 'taxAmount', 'discountAmount', 'totalAmount', 'currency',
-          'provider', 'externalRef', 'promoCode', 'paymentMethod', 'addonsSummary',
+          'provider', 'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
+          'ticketDeliveryStatus', 'ticketDeliveredAt', 'promoCode', 'paymentMethod', 'addonsSummary',
           'status', 'paymentStatus', 'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -171,6 +175,11 @@ service cloud.firestore {
         && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
         && data.provider is string && data.provider.size() >= 2 && data.provider.size() <= 60
         && (!('externalRef' in data) || (data.externalRef is string && data.externalRef.size() <= 120))
+        && (!('reservationPnr' in data) || (data.reservationPnr is string && data.reservationPnr.size() <= 40))
+        && (!('airlinePnr' in data) || (data.airlinePnr is string && data.airlinePnr.size() <= 40))
+        && (!('ticketNumber' in data) || (data.ticketNumber is string && data.ticketNumber.size() <= 120))
+        && (!('ticketDeliveryStatus' in data) || (data.ticketDeliveryStatus in ['pending', 'issued', 'delivered']))
+        && (!('ticketDeliveredAt' in data) || (data.ticketDeliveredAt is string && data.ticketDeliveredAt.size() <= 40))
         && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 40))
         && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 60))
         && (!('addonsSummary' in data) || (data.addonsSummary is string && data.addonsSummary.size() <= 240))
@@ -365,7 +374,8 @@ service cloud.firestore {
           'id', 'companyName', 'brandShortName', 'supportEmail', 'supportPhone', 'whatsappNumber',
           'bankAccountInfo', 'officeAddress1', 'officeAddress2', 'officeAddress3',
           'heroHeadline', 'heroSubtitle', 'storyTag', 'storyTitle', 'storySubtitle',
-          'enableFlights', 'enableHotels', 'enableTours', 'enableVisa', 'enableGiftCards',
+          'enableFlights', 'enableMultiCityFlights', 'multiCityMaxLegs', 'enableGdsClassMatrix', 'gdsDefaultSortOrder',
+          'enableHotels', 'enableTours', 'enableVisa', 'enableGiftCards',
           'enabledPaymentMethods', 'paymentGatewayNote',
           'defaultCurrency', 'exchangeRateBdt', 'flightMarkupPercent', 'hotelMarkupPercent',
           'serviceFeeFlat', 'taxPercent', 'announcementBanner', 'maintenanceMode',
@@ -387,6 +397,10 @@ service cloud.firestore {
         && (!('storyTitle' in data) || (data.storyTitle is string && data.storyTitle.size() <= 120))
         && (!('storySubtitle' in data) || (data.storySubtitle is string && data.storySubtitle.size() <= 300))
         && (!('enableFlights' in data) || data.enableFlights is bool)
+        && (!('enableMultiCityFlights' in data) || data.enableMultiCityFlights is bool)
+        && (!('multiCityMaxLegs' in data) || (data.multiCityMaxLegs is int && data.multiCityMaxLegs >= 2 && data.multiCityMaxLegs <= 4))
+        && (!('enableGdsClassMatrix' in data) || data.enableGdsClassMatrix is bool)
+        && (!('gdsDefaultSortOrder' in data) || (data.gdsDefaultSortOrder in ['lowest_first', 'cabin_order']))
         && (!('enableHotels' in data) || data.enableHotels is bool)
         && (!('enableTours' in data) || data.enableTours is bool)
         && (!('enableVisa' in data) || data.enableVisa is bool)
@@ -538,7 +552,12 @@ service cloud.firestore {
           (
             incoming().userId == request.auth.uid &&
             incoming().status == 'pending' &&
-            incoming().paymentStatus == 'unpaid'
+            incoming().paymentStatus == 'unpaid' &&
+            !('reservationPnr' in incoming()) &&
+            !('airlinePnr' in incoming()) &&
+            !('ticketNumber' in incoming()) &&
+            !('ticketDeliveredAt' in incoming()) &&
+            (!('ticketDeliveryStatus' in incoming()) || incoming().ticketDeliveryStatus == 'pending')
           )
         );
       allow update: if isVerified()

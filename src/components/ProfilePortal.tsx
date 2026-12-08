@@ -7,8 +7,10 @@ import {
   Calendar,
   CheckCircle2,
   Compass,
+  Download,
   Edit3,
   FileCheck2,
+  FileText,
   Gift,
   LogOut,
   MapPin,
@@ -24,6 +26,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
+  formatUserFacingError,
+  getCustomerTicketDisplay,
+} from '../lib/businessLogic.ts';
+import { downloadETicketPdf } from '../lib/eticketPdf.ts';
+import {
   cancelBookingCustomer,
   createReviewDoc,
   deleteReviewDoc,
@@ -36,6 +43,7 @@ import {
   updateOwnProfile,
 } from '../lib/firestoreService.ts';
 import type { Booking, Review, SavedTraveler } from '../lib/types.ts';
+import { InlineSpinner } from './BrandEmblems.tsx';
 import { PaymentLogo, type PaymentBrandId } from './PaymentLogos.tsx';
 import type { ProfileSection } from './TopNav.tsx';
 
@@ -71,6 +79,8 @@ export function ProfilePortal({
     firebaseUser,
     userProfile,
     savedItems,
+    settings,
+    currency,
     formatPrice,
     refreshProfile,
     resendVerification,
@@ -81,6 +91,7 @@ export function ProfilePortal({
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
+  const [actionError, setActionError] = useState('');
 
   // KYC Profile Form
   const [form, setForm] = useState({
@@ -149,14 +160,18 @@ export function ProfilePortal({
 
   const loadData = useCallback(async () => {
     if (!firebaseUser) return;
-    const [bks, trvs, revs] = await Promise.all([
-      fetchUserBookings(firebaseUser.uid).catch(() => []),
-      fetchUserTravelers(firebaseUser.uid).catch(() => []),
-      fetchUserReviews(firebaseUser.uid).catch(() => []),
-    ]);
-    setBookings(bks);
-    setTravelers(trvs);
-    setReviews(revs);
+    try {
+      const [bks, trvs, revs] = await Promise.all([
+        fetchUserBookings(firebaseUser.uid),
+        fetchUserTravelers(firebaseUser.uid),
+        fetchUserReviews(firebaseUser.uid),
+      ]);
+      setBookings(bks);
+      setTravelers(trvs);
+      setReviews(revs);
+    } catch (err) {
+      setActionError(formatUserFacingError(err, 'Unable to load your account records.'));
+    }
   }, [firebaseUser]);
 
   useEffect(() => {
@@ -188,12 +203,15 @@ export function ProfilePortal({
     e.preventDefault();
     setSavingProfile(true);
     setProfileNotice('');
+    setActionError('');
     try {
       const displayName = `${form.firstName} ${form.lastName}`.trim() || userProfile?.displayName || 'Traveler';
       await updateOwnProfile(firebaseUser.uid, { ...form, displayName });
       await refreshProfile();
       setEditingProfile(false);
       setProfileNotice('Profile saved successfully.');
+    } catch (err) {
+      setActionError(formatUserFacingError(err, 'Unable to update your profile.'));
     } finally {
       setSavingProfile(false);
     }
@@ -201,26 +219,50 @@ export function ProfilePortal({
 
   const handleAddTraveler = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTraveler.firstName.trim() || !newTraveler.lastName.trim()) return;
-    await saveTravelerDoc(firebaseUser.uid, newTraveler);
-    setNewTraveler({ title: 'MR.', firstName: '', lastName: '', nationality: 'Bangladesh', passportNumber: '' });
-    await loadData();
+    setActionError('');
+    if (!firebaseUser.emailVerified) {
+      setActionError('Please verify your email address before saving co-traveler profiles.');
+      return;
+    }
+    if (!newTraveler.firstName.trim() || !newTraveler.lastName.trim()) {
+      setActionError('Please enter both first and last name for the traveler.');
+      return;
+    }
+    try {
+      await saveTravelerDoc(firebaseUser.uid, newTraveler);
+      setNewTraveler({ title: 'MR.', firstName: '', lastName: '', nationality: 'Bangladesh', passportNumber: '' });
+      await loadData();
+    } catch (err) {
+      setActionError(formatUserFacingError(err, 'Unable to save traveler.'));
+    }
   };
 
   const handleCreateReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!revTarget.trim() || !revComment.trim()) return;
-    await createReviewDoc({
-      userId: firebaseUser.uid,
-      authorName: userProfile?.displayName || 'Traveler',
-      targetType: revType,
-      targetTitle: revTarget.trim(),
-      rating: revRating,
-      comment: revComment.trim(),
-    });
-    setRevTarget('');
-    setRevComment('');
-    await loadData();
+    setActionError('');
+    if (!firebaseUser.emailVerified) {
+      setActionError('Please verify your email address before publishing a review.');
+      return;
+    }
+    if (revTarget.trim().length < 2 || revComment.trim().length < 2) {
+      setActionError('Please enter a property/airline name and a short comment.');
+      return;
+    }
+    try {
+      await createReviewDoc({
+        userId: firebaseUser.uid,
+        authorName: userProfile?.displayName || 'Traveler',
+        targetType: revType,
+        targetTitle: revTarget.trim(),
+        rating: revRating,
+        comment: revComment.trim(),
+      });
+      setRevTarget('');
+      setRevComment('');
+      await loadData();
+    } catch (err) {
+      setActionError(formatUserFacingError(err, 'Unable to publish review.'));
+    }
   };
 
   const filteredBookings = bookings.filter((b) => bookingFilter === 'all' || b.status === bookingFilter);
@@ -233,10 +275,31 @@ export function ProfilePortal({
             <span>Please verify your email ({firebaseUser.email}) to unlock bookings &amp; inquiries.</span>
             <button
               type="button"
-              onClick={() => void resendVerification()}
+              onClick={async () => {
+                setActionError('');
+                try {
+                  await resendVerification();
+                  setProfileNotice('Verification email sent. Please check your inbox.');
+                } catch (err) {
+                  setActionError(formatUserFacingError(err, 'Unable to send verification email.'));
+                }
+              }}
               className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white cursor-pointer"
             >
               Resend Verification Email
+            </button>
+          </div>
+        )}
+
+        {actionError && (
+          <div className="mb-5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-800">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError('')}
+              className="font-bold text-rose-700 hover:underline cursor-pointer"
+            >
+              Dismiss
             </button>
           </div>
         )}
@@ -281,6 +344,8 @@ export function ProfilePortal({
                             ? Gift
                             : FileCheck2;
 
+                  const ticketInfo = getCustomerTicketDisplay(b);
+
                   return (
                     <div key={b.id} className="rounded-xl bg-white border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
                       <div className="flex items-start gap-3.5">
@@ -300,6 +365,21 @@ export function ProfilePortal({
                             }`}>
                               {b.status}
                             </span>
+                            {(ticketInfo.isReady || (b.bookingType === 'flight' && b.status !== 'cancelled')) && (
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                ticketInfo.deliveryStatus === 'delivered'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : ticketInfo.deliveryStatus === 'issued'
+                                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}>
+                                {ticketInfo.deliveryStatus === 'delivered'
+                                  ? 'E-Ticket Delivered'
+                                  : ticketInfo.deliveryStatus === 'issued'
+                                    ? 'PNR Issued'
+                                    : 'Pending Issuance'}
+                              </span>
+                            )}
                             {b.promoCode && (
                               <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 font-mono">
                                 <Tag className="h-2.5 w-2.5" /> {b.promoCode}
@@ -307,6 +387,9 @@ export function ProfilePortal({
                             )}
                           </div>
                           <h3 className="text-base font-extrabold text-[#00026E] mt-1">{b.title}</h3>
+                          {b.subtitle && (
+                            <p className="text-xs font-medium text-slate-600 mt-0.5">{b.subtitle}</p>
+                          )}
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                             {(b.origin || b.destination) && (
                               <span className="inline-flex items-center gap-1">
@@ -322,6 +405,32 @@ export function ProfilePortal({
                             )}
                             <span>{b.travelersCount} Traveler(s)</span>
                           </div>
+                          {ticketInfo.isReady ? (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg bg-[#F5F7FA] border border-slate-200 px-3 py-2 text-[11px]">
+                              <span>
+                                <span className="text-slate-400 font-semibold">Res PNR:</span>{' '}
+                                <span className="font-mono font-extrabold text-[#00026E]">{ticketInfo.reservationPnr}</span>
+                              </span>
+                              <span className="border-l border-slate-200 pl-2">
+                                <span className="text-slate-400 font-semibold">Airline PNR:</span>{' '}
+                                <span className="font-mono font-extrabold text-[#00026E]">{ticketInfo.airlinePnr}</span>
+                              </span>
+                              <span className="border-l border-slate-200 pl-2">
+                                <span className="text-slate-400 font-semibold">E-Ticket #:</span>{' '}
+                                <span className="font-mono font-extrabold text-emerald-700">{ticketInfo.ticketNumber}</span>
+                              </span>
+                            </div>
+                          ) : (
+                            b.bookingType === 'flight' &&
+                            b.status !== 'cancelled' && (
+                              <p className="mt-2 rounded-lg bg-amber-50/80 border border-amber-200/80 px-3 py-1.5 text-[11px] font-medium text-amber-900">
+                                Reservation PNR, Airline PNR, and E-Ticket PDF will unlock once our ticketing desk issues your reservation.
+                              </p>
+                            )
+                          )}
+                          {b.notes && (
+                            <p className="mt-1.5 text-[11px] text-slate-500 line-clamp-1">{b.notes}</p>
+                          )}
                           {b.paymentMethod && (
                             <div className="mt-2 flex items-center gap-2">
                               <PaymentLogo id={resolvePaymentBrand(b.paymentMethod)} size="sm" />
@@ -331,7 +440,7 @@ export function ProfilePortal({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <div className="text-right mr-1">
                           <span className="text-[10px] uppercase font-bold text-slate-400 block">
                             {b.paymentStatus === 'paid' ? 'Paid' : 'Payable'}
@@ -340,12 +449,42 @@ export function ProfilePortal({
                             {formatPrice(b.totalAmount, b.currency)}
                           </span>
                         </div>
+                        {ticketInfo.isReady && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadETicketPdf(b, settings, {
+                                  withPrice: true,
+                                  displayCurrency: currency,
+                                  exchangeRateBdt: settings.exchangeRateBdt || 120,
+                                })
+                              }
+                              className="rounded-lg bg-[#FCCD03] hover:bg-[#eec100] px-2.5 py-1.5 text-xs font-extrabold text-[#00026E] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Download className="h-3.5 w-3.5" /> PDF (With Price)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void downloadETicketPdf(b, settings, {
+                                  withPrice: false,
+                                  displayCurrency: currency,
+                                  exchangeRateBdt: settings.exchangeRateBdt || 120,
+                                })
+                              }
+                              className="rounded-lg border border-[#00026E] hover:bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-[#00026E] inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <FileText className="h-3.5 w-3.5" /> PDF (Without Price)
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => setInvoiceBooking(b)}
                           className="rounded-lg border border-slate-200 hover:border-[#00026E] px-3 py-1.5 text-xs font-bold text-[#00026E] inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Printer className="h-3.5 w-3.5" /> Details &amp; E-Ticket
+                          <Printer className="h-3.5 w-3.5" /> Details
                         </button>
                         {b.paymentStatus === 'unpaid' && b.status === 'pending' && (
                           <button
@@ -360,8 +499,13 @@ export function ProfilePortal({
                           <button
                             type="button"
                             onClick={async () => {
-                              await cancelBookingCustomer(b.id, 'Cancelled by customer');
-                              await loadData();
+                              setActionError('');
+                              try {
+                                await cancelBookingCustomer(b.id, 'Cancelled by customer');
+                                await loadData();
+                              } catch (err) {
+                                setActionError(formatUserFacingError(err, 'Unable to cancel booking.'));
+                              }
                             }}
                             className="rounded-lg border border-rose-200 hover:bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-600 cursor-pointer"
                           >
@@ -401,7 +545,15 @@ export function ProfilePortal({
                       </span>
                       <button
                         type="button"
-                        onClick={() => void deleteSavedItemDoc(firebaseUser.uid, item.id).then(refreshProfile)}
+                        onClick={async () => {
+                          setActionError('');
+                          try {
+                            await deleteSavedItemDoc(firebaseUser.uid, item.id);
+                            await refreshProfile();
+                          } catch (err) {
+                            setActionError(formatUserFacingError(err, 'Unable to remove saved item.'));
+                          }
+                        }}
                         className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
                       >
                         Remove
@@ -478,7 +630,15 @@ export function ProfilePortal({
                     </div>
                     <button
                       type="button"
-                      onClick={() => void deleteReviewDoc(r.id).then(loadData)}
+                      onClick={async () => {
+                        setActionError('');
+                        try {
+                          await deleteReviewDoc(r.id);
+                          await loadData();
+                        } catch (err) {
+                          setActionError(formatUserFacingError(err, 'Unable to delete review.'));
+                        }
+                      }}
                       className="text-rose-600 hover:text-rose-800 cursor-pointer self-start"
                       aria-label="Delete review"
                     >
@@ -621,8 +781,9 @@ export function ProfilePortal({
                         <button type="button" onClick={() => setEditingProfile(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold cursor-pointer">
                           Close
                         </button>
-                        <button type="submit" disabled={savingProfile} className="rounded-lg bg-[#00026E] px-5 py-2 text-xs font-bold text-white cursor-pointer">
-                          {savingProfile ? 'Saving...' : 'Save'}
+                        <button type="submit" disabled={savingProfile} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-60">
+                          {savingProfile && <InlineSpinner size="xs" tone="gold" />}
+                          <span>{savingProfile ? 'Saving...' : 'Save'}</span>
                         </button>
                       </div>
                     </form>
@@ -660,7 +821,15 @@ export function ProfilePortal({
                         </div>
                         <button
                           type="button"
-                          onClick={() => void deleteTravelerDoc(firebaseUser.uid, t.id).then(loadData)}
+                          onClick={async () => {
+                            setActionError('');
+                            try {
+                              await deleteTravelerDoc(firebaseUser.uid, t.id);
+                              await loadData();
+                            } catch (err) {
+                              setActionError(formatUserFacingError(err, 'Unable to remove traveler.'));
+                            }
+                          }}
                           className="text-rose-600 cursor-pointer"
                           aria-label="Remove traveler"
                         >
@@ -717,18 +886,53 @@ export function ProfilePortal({
       </div>
 
       {/* Printable Detailed E-Ticket & Invoice Modal */}
-      {invoiceBooking && (
+      {invoiceBooking && (() => {
+        const modalTicket = getCustomerTicketDisplay(invoiceBooking);
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" onClick={() => setInvoiceBooking(null)}>
           <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="bg-[#00026E] text-white px-6 py-4 flex items-center justify-between">
+            <div className="bg-[#00026E] text-white px-6 py-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#FCCD03]">Maliha Travels International (MTI)</p>
                 <h3 className="text-lg font-extrabold mt-0.5">Official E-Ticket &amp; Booking Voucher</h3>
-                <p className="text-xs font-mono text-blue-200">Ref: {invoiceBooking.bookingRef}{invoiceBooking.externalRef ? ` · PNR: ${invoiceBooking.externalRef}` : ''}</p>
+                <p className="text-xs font-mono text-blue-200">
+                  Ref: {invoiceBooking.bookingRef}
+                  {modalTicket.isReady ? ` · Res PNR: ${modalTicket.reservationPnr} · Airline PNR: ${modalTicket.airlinePnr}` : ' · PNR Pending Desk Issuance'}
+                </p>
               </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => window.print()} className="rounded-lg bg-[#FCCD03] px-3.5 py-1.5 text-xs font-extrabold text-[#00026E] inline-flex items-center gap-1 cursor-pointer">
-                  <Printer className="h-3.5 w-3.5" /> Print E-Ticket
+              <div className="flex flex-wrap items-center gap-2">
+                {modalTicket.isReady && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadETicketPdf(invoiceBooking, settings, {
+                          withPrice: true,
+                          displayCurrency: currency,
+                          exchangeRateBdt: settings.exchangeRateBdt || 120,
+                        })
+                      }
+                      className="rounded-lg bg-[#FCCD03] px-3 py-1.5 text-xs font-extrabold text-[#00026E] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> PDF (With Price)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadETicketPdf(invoiceBooking, settings, {
+                          withPrice: false,
+                          displayCurrency: currency,
+                          exchangeRateBdt: settings.exchangeRateBdt || 120,
+                        })
+                      }
+                      className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" /> PDF (Without Price)
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={() => window.print()} className="rounded-lg bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer">
+                  <Printer className="h-3.5 w-3.5" /> Print
                 </button>
                 <button type="button" onClick={() => setInvoiceBooking(null)} className="rounded-lg bg-white/10 hover:bg-white/20 p-1.5 text-white cursor-pointer" aria-label="Close modal">
                   <X className="h-4 w-4" />
@@ -737,11 +941,59 @@ export function ProfilePortal({
             </div>
 
             <div className="p-6 space-y-5 text-xs">
+              {(invoiceBooking.bookingType === 'flight' || modalTicket.isReady) && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-900">
+                      GDS PNR &amp; E-Ticket Credentials
+                    </span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                      modalTicket.deliveryStatus === 'delivered'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : modalTicket.deliveryStatus === 'issued'
+                          ? 'bg-indigo-100 text-indigo-800'
+                          : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {modalTicket.deliveryStatus === 'delivered'
+                        ? 'Ticket Delivered'
+                        : modalTicket.deliveryStatus === 'issued'
+                          ? 'PNR Issued'
+                          : 'Pending Issuance'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-lg bg-white border border-indigo-100 px-3 py-2">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Reservation PNR</span>
+                      <span className="font-mono text-sm font-extrabold text-[#00026E]">
+                        {modalTicket.reservationPnr}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-white border border-indigo-100 px-3 py-2">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">Airline PNR</span>
+                      <span className="font-mono text-sm font-extrabold text-[#00026E]">
+                        {modalTicket.airlinePnr}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-white border border-indigo-100 px-3 py-2">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">E-Ticket Number(s)</span>
+                      <span className={`font-mono text-sm font-extrabold break-all ${modalTicket.isReady ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {modalTicket.ticketNumber}
+                      </span>
+                    </div>
+                  </div>
+                  {modalTicket.isReady && invoiceBooking.ticketDeliveredAt && (
+                    <p className="mt-2 text-[11px] text-indigo-800">
+                      Delivered on {new Date(invoiceBooking.ticketDeliveredAt).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 space-y-1.5">
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Itinerary &amp; Schedule</p>
                   <p className="text-sm font-extrabold text-[#00026E]">{invoiceBooking.title}</p>
-                  {invoiceBooking.subtitle && <p className="text-slate-600">{invoiceBooking.subtitle}</p>}
+                  {invoiceBooking.subtitle && <p className="text-slate-600 font-medium">{invoiceBooking.subtitle}</p>}
                   {(invoiceBooking.origin || invoiceBooking.destination) && (
                     <p className="text-slate-700">
                       <strong>Route:</strong> {invoiceBooking.origin ? `${invoiceBooking.origin} → ${invoiceBooking.destination || ''}` : invoiceBooking.destination}
@@ -751,6 +1003,9 @@ export function ProfilePortal({
                     <strong>Dates:</strong> {invoiceBooking.checkInDate || 'TBD'} {invoiceBooking.checkOutDate ? `→ ${invoiceBooking.checkOutDate}` : ''}
                   </p>
                   <p className="text-slate-700"><strong>Supplier:</strong> {invoiceBooking.provider || 'Maliha Travels International'}</p>
+                  {invoiceBooking.addonsSummary && (
+                    <p className="text-slate-700"><strong>Add-ons:</strong> {invoiceBooking.addonsSummary}</p>
+                  )}
                 </div>
 
                 <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 space-y-1.5">
@@ -807,7 +1062,8 @@ export function ProfilePortal({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

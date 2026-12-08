@@ -1,12 +1,61 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, User, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { InlineSpinner } from './BrandEmblems.tsx';
 import { MTILogo } from './TopNav.tsx';
 
 interface AuthModalProps {
   open: boolean;
   initialMode?: 'signin' | 'signup';
   onClose: () => void;
+}
+
+function formatAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code ?? '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+
+  if (code === 'auth/popup-closed-by-user' || msg.includes('auth/popup-closed-by-user')) {
+    return 'Google sign-in popup was closed before completing. Please click the Google button again.';
+  }
+  if (code === 'auth/cancelled-popup-request' || msg.includes('auth/cancelled-popup-request')) {
+    return 'A Google sign-in window is already open. Please complete or close it and try again.';
+  }
+  if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
+    return 'Popups were blocked by your browser. Please allow popups for this site and click Google again.';
+  }
+  if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+    return 'This app domain is not yet authorized in Firebase Authentication. Reload once after Firebase setup completes.';
+  }
+  if (code === 'auth/operation-not-allowed' || msg.includes('auth/operation-not-allowed')) {
+    return 'Google or Email sign-in is not enabled in Firebase Authentication yet.';
+  }
+  if (
+    code === 'auth/account-exists-with-different-credential' ||
+    msg.includes('auth/account-exists-with-different-credential')
+  ) {
+    return 'An account already exists for this email with a different sign-in method.';
+  }
+  if (code === 'auth/email-already-in-use' || msg.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Please Sign In or continue with Google.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found' ||
+    msg.includes('auth/invalid-credential')
+  ) {
+    return 'Invalid email or password. If you created your account with Google, click Continue with Google.';
+  }
+  if (code === 'auth/weak-password' || msg.includes('auth/weak-password')) {
+    return 'Password should be at least 6 characters long.';
+  }
+  if (code === 'auth/network-request-failed' || msg.includes('auth/network-request-failed')) {
+    return 'Network error contacting Firebase Authentication. Please check your internet connection.';
+  }
+  if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+    return 'Signed in, but Firestore permissions prevented creating your traveler profile. Please refresh and try again.';
+  }
+  return msg || 'Authentication failed. Please try again.';
 }
 
 export function AuthModal({ open, initialMode = 'signin', onClose }: AuthModalProps) {
@@ -17,7 +66,15 @@ export function AuthModal({ open, initialMode = 'signin', onClose }: AuthModalPr
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setError('');
+    }
+  }, [open, initialMode]);
 
   if (!open) return null;
 
@@ -42,7 +99,7 @@ export function AuthModal({ open, initialMode = 'signin', onClose }: AuthModalPr
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -50,16 +107,18 @@ export function AuthModal({ open, initialMode = 'signin', onClose }: AuthModalPr
 
   const handleGoogle = async () => {
     setError('');
-    setLoading(true);
+    setGoogleLoading(true);
     try {
       await signInWithGoogle();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      setError(formatAuthError(err));
     } finally {
-      setLoading(false);
+      setGoogleLoading(false);
     }
   };
+
+  const anyLoading = loading || googleLoading;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" onClick={onClose}>
@@ -79,24 +138,55 @@ export function AuthModal({ open, initialMode = 'signin', onClose }: AuthModalPr
         <div className="mb-5">
           <MTILogo brandShortName={settings.brandShortName} />
           <h2 className="mt-4 text-xl font-bold text-[#00026E]">
-            {mode === 'signin' ? 'Sign In' : 'Sign Up'}
+            {mode === 'signin' ? 'Sign In' : 'Create Your Account'}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
             {mode === 'signin'
               ? 'Access your e-tickets, saved travelers, and Club Limitless rewards.'
-              : 'Create your Maliha Travels International (MTI) account in seconds.'}
+              : 'Create your Maliha Travels International (MTI) account in seconds with Google or email.'}
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleGoogle}
-          disabled={loading}
-          className="w-full flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 py-2.5 text-sm font-semibold text-slate-700 transition-colors cursor-pointer"
+          disabled={anyLoading}
+          className="w-full flex items-center justify-center gap-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 py-2.5 text-sm font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-60"
         >
-          <span className="text-base font-extrabold text-blue-600">G</span>
-          <span>Continue with Google</span>
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#4285F4"
+              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+            />
+          </svg>
+          <span>
+            {googleLoading ? (
+              <span className="inline-flex items-center gap-2">
+                <InlineSpinner size="xs" tone="navy" />
+                <span>Connecting to Google...</span>
+              </span>
+            ) : mode === 'signin' ? (
+              'Continue with Google'
+            ) : (
+              'Sign up with Google'
+            )}
+          </span>
         </button>
+        <p className="mt-1.5 text-[11px] text-center text-slate-500 leading-relaxed">
+          Customer accounts activate automatically on Google or email sign-up. Staff and Manager roles activate when provisioned by an Admin.
+        </p>
 
         <div className="my-4 flex items-center gap-3">
           <div className="h-px flex-1 bg-slate-200" />
@@ -169,10 +259,11 @@ export function AuthModal({ open, initialMode = 'signin', onClose }: AuthModalPr
 
           <button
             type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-[#FCCD03] hover:bg-[#f0c200] py-2.5 text-sm font-bold text-[#00026E] transition-colors cursor-pointer disabled:opacity-60"
+            disabled={anyLoading}
+            className="mti-cta-sheen w-full rounded-lg bg-[#FCCD03] hover:bg-[#f0c200] py-2.5 text-sm font-bold text-[#00026E] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'Please wait...' : mode === 'signin' ? 'Sign In' : 'Sign Up'}
+            {loading && <InlineSpinner size="sm" tone="navy" />}
+            <span>{loading ? 'Authenticating...' : mode === 'signin' ? 'Sign In' : 'Sign Up'}</span>
           </button>
         </form>
 

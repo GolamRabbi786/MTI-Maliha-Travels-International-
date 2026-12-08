@@ -94,12 +94,32 @@ export interface Booking {
   currency: string;
   provider: string;
   externalRef?: string;
+  reservationPnr?: string;
+  airlinePnr?: string;
+  ticketNumber?: string;
+  ticketDeliveryStatus?: 'pending' | 'issued' | 'delivered';
+  ticketDeliveredAt?: string;
   promoCode?: string;
   paymentMethod?: string;
   addonsSummary?: string;
   status: BookingStatus;
   paymentStatus: PaymentStatus;
   notes?: string;
+  itineraryMeta?: string;
+  createdAt: string | number;
+  updatedAt: string | number;
+}
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  fullName: string;
+  displayName?: string;
+  role: 'staff' | 'manager';
+  department?: string;
+  active: boolean;
+  notes?: string;
+  createdBy: string;
   createdAt: string | number;
   updatedAt: string | number;
 }
@@ -211,6 +231,10 @@ export interface BusinessSettings {
   storyTitle?: string;
   storySubtitle?: string;
   enableFlights?: boolean;
+  enableMultiCityFlights?: boolean;
+  multiCityMaxLegs?: number;
+  enableGdsClassMatrix?: boolean;
+  gdsDefaultSortOrder?: 'lowest_first' | 'cabin_order';
   enableHotels?: boolean;
   enableTours?: boolean;
   enableVisa?: boolean;
@@ -266,6 +290,29 @@ export interface FlightFareOption {
   refundPolicyNote: string;
 }
 
+export interface MultiCityLegInput {
+  origin: string;
+  destination: string;
+  departureDate: string;
+}
+
+export interface GdsLegClassDetail {
+  legIndex: number;
+  legLabel: string;
+  route: string;
+  flightNumber: string;
+  airline: string;
+  airlineCode: string;
+  rbd: string;
+  cabinCode: 'ECO' | 'PEC' | 'BUS' | 'FST';
+  cabinName: string;
+  fareBasis: string;
+  seatsAvailable: number;
+  checkedBaggage: string;
+  carryOn: string;
+  legTotalPrice: number;
+}
+
 export interface GdsBookingClassAvailability {
   rbd: string;
   cabinCode: 'ECO' | 'PEC' | 'BUS' | 'FST';
@@ -283,6 +330,7 @@ export interface GdsBookingClassAvailability {
   refundPolicyNote: string;
   isSearchedCabin?: boolean;
   source?: string;
+  legBreakdown?: GdsLegClassDetail[];
 }
 
 export type FlightScope = 'domestic' | 'international';
@@ -365,6 +413,8 @@ export interface FlightBaggageSummary {
 }
 
 export interface FlightLeg {
+  legIndex?: number;
+  legLabel?: string;
   airline: string;
   airlineCode: string;
   flightNumber: string;
@@ -380,15 +430,21 @@ export interface FlightLeg {
   durationMinutes: number;
   stops: number;
   bookingCode?: string;
+  cabinName?: string;
+  fareBasis?: string;
   availableSeats?: number;
+  checkedBaggage?: string;
+  carryOn?: string;
+  legFare?: number;
   transitSummary?: string;
   segments?: FlightSegment[];
+  gdsClasses?: GdsBookingClassAvailability[];
 }
 
 export interface FlightResult {
   id: string;
   flightScope?: FlightScope;
-  tripType?: 'oneway' | 'roundway';
+  tripType?: 'oneway' | 'roundway' | 'multicity';
   returnDate?: string;
   airline: string;
   airlineCode: string;
@@ -407,6 +463,7 @@ export interface FlightResult {
   transitSummary?: string;
   segments?: FlightSegment[];
   returnLeg?: FlightLeg;
+  multiLegs?: FlightLeg[];
   cabinClass: string;
   cabinName?: string;
   bookingCode?: string;

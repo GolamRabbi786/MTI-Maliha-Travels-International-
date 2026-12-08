@@ -3,12 +3,15 @@ import type {
   CabinClassSeatInfo,
   FlightBaggageSummary,
   FlightFareOption,
+  FlightLeg,
   FlightResult,
   FlightSegment,
   GdsBookingClassAvailability,
+  GdsLegClassDetail,
   HotelResult,
   HotelRoomOption,
   ManualFlight,
+  MultiCityLegInput,
   Promotion,
   TravelPackage,
   VisaCountry,
@@ -379,7 +382,20 @@ function buildSeatBreakdownForAircraft(params: {
   });
 }
 
-function buildGdsClassesForFlight(params: {
+export interface GdsLegInputMeta {
+  legIndex: number;
+  legLabel: string;
+  route: string;
+  flightNumber: string;
+  airline: string;
+  airlineCode: string;
+  seatsBaseline?: number;
+  weightShare: number;
+  checkedBaggage?: string;
+  carryOn?: string;
+}
+
+export function buildGdsClassesForFlight(params: {
   aircraft: string;
   airlineCode: string;
   searchedCabin: string;
@@ -388,10 +404,12 @@ function buildGdsClassesForFlight(params: {
   searchedSeats: number;
   isDomestic: boolean;
   isRoundWay: boolean;
+  isMultiCity?: boolean;
   refundable: boolean;
   baggage: FlightBaggageSummary;
   liveItem?: Record<string, unknown>;
   liveSlice?: Record<string, unknown>;
+  legsMeta?: GdsLegInputMeta[];
   seed?: number;
 }): GdsBookingClassAvailability[] {
   const {
@@ -403,18 +421,18 @@ function buildGdsClassesForFlight(params: {
     searchedSeats,
     isDomestic,
     isRoundWay,
+    isMultiCity = false,
     refundable,
     baggage,
     liveItem,
     liveSlice,
+    legsMeta,
     seed = 1,
   } = params;
 
   const searchedCode = (['ECO', 'PEC', 'BUS', 'FST'].includes(searchedCabin.toUpperCase())
     ? searchedCabin.toUpperCase()
     : 'ECO') as 'ECO' | 'PEC' | 'BUS' | 'FST';
-  const searchedMeta = getCabinMeta(searchedCode);
-  const baseEcoTotal = Math.max(25, searchedPrice / searchedMeta.multiplier);
 
   const ac = (aircraft || '').toLowerCase();
   const isTurboprop = ac.includes('atr') || ac.includes('dash') || ac.includes('q400');
@@ -429,8 +447,6 @@ function buildGdsClassesForFlight(params: {
     refundable: boolean;
     changeable: boolean;
     note: string;
-    checkedOverride?: string;
-    carryOverride?: string;
   }
 
   const ecoSpecs: RbdSpec[] = [
@@ -507,7 +523,11 @@ function buildGdsClassesForFlight(params: {
     });
   }
 
-  const tripTag = isRoundWay ? 'RT' : 'OW';
+  const tripTag = isMultiCity ? 'MC' : isRoundWay ? 'RT' : 'OW';
+  const totalWeight =
+    legsMeta && legsMeta.length > 0
+      ? legsMeta.reduce((acc, l) => acc + Math.max(0.05, l.weightShare), 0)
+      : 1;
 
   const mapped = specs.map((spec) => {
     const meta = getCabinMeta(spec.cabinCode);
@@ -520,7 +540,7 @@ function buildGdsClassesForFlight(params: {
     const taxFare = Math.round(totalPrice * 0.25 * 100) / 100;
     const baseFare = Math.round((totalPrice - taxFare) * 100) / 100;
 
-    const seats =
+    const baseSeats =
       override?.seats ??
       (isAnchor ? Math.max(1, Math.min(99, searchedSeats)) : spec.seats);
 
@@ -546,13 +566,61 @@ function buildGdsClassesForFlight(params: {
         : `${checkedKg}kg (${checkedPieces} ${checkedPieces > 1 ? 'Pcs' : 'Pc'})`);
     const carryOn = override?.carryOn ?? (isAnchor && spec.cabinCode === searchedCode ? baggage.carryOn : meta.carryOn);
 
+    let legBreakdown: GdsLegClassDetail[] | undefined;
+    let effectiveSeats = baseSeats;
+
+    if (legsMeta && legsMeta.length > 0) {
+      let runningLegSum = 0;
+      legBreakdown = legsMeta.map((lm, lIdx) => {
+        const isLast = lIdx === legsMeta.length - 1;
+        const share = Math.max(0.05, lm.weightShare) / totalWeight;
+        const legPrice = isLast
+          ? Math.max(1, Math.round((totalPrice - runningLegSum) * 100) / 100)
+          : Math.round(totalPrice * share * 100) / 100;
+        runningLegSum += legPrice;
+
+        const legBaseline = lm.seatsBaseline ?? baseSeats;
+        const legSeats = Math.max(
+          1,
+          Math.min(99, lIdx === 0 ? baseSeats : Math.min(legBaseline, Math.max(1, baseSeats + (lIdx % 2 === 0 ? 1 : 0)))),
+        );
+        const legCarrier = (lm.airlineCode || airlineCode).slice(0, 2).toUpperCase();
+        const legChecked =
+          spec.cabinCode === searchedCode && lm.checkedBaggage
+            ? lm.checkedBaggage
+            : checkedBaggage;
+        const legCarry =
+          spec.cabinCode === searchedCode && lm.carryOn
+            ? lm.carryOn
+            : carryOn;
+
+        return {
+          legIndex: lm.legIndex,
+          legLabel: lm.legLabel,
+          route: lm.route,
+          flightNumber: lm.flightNumber,
+          airline: lm.airline,
+          airlineCode: lm.airlineCode,
+          rbd: spec.rbd,
+          cabinCode: spec.cabinCode,
+          cabinName: meta.name,
+          fareBasis: `${spec.rbd}${tripTag}${legCarrier}${lm.legIndex}`,
+          seatsAvailable: legSeats,
+          checkedBaggage: legChecked,
+          carryOn: legCarry,
+          legTotalPrice: legPrice,
+        };
+      });
+      effectiveSeats = Math.min(...legBreakdown.map((lb) => lb.seatsAvailable));
+    }
+
     return {
       rbd: spec.rbd,
       cabinCode: spec.cabinCode,
       cabinName: meta.name,
       fareBasis: `${spec.rbd}${tripTag}${airlineCode.slice(0, 2).toUpperCase()}`,
-      seatsAvailable: seats,
-      seatStatusText: seats <= 0 ? 'Waitlist' : seats >= 9 ? '9+ Seats' : `${seats} ${seats === 1 ? 'Seat' : 'Seats'} Left`,
+      seatsAvailable: effectiveSeats,
+      seatStatusText: effectiveSeats <= 0 ? 'Waitlist' : effectiveSeats >= 9 ? '9+ Seats' : `${effectiveSeats} ${effectiveSeats === 1 ? 'Seat' : 'Seats'} Left`,
       baseFare,
       taxFare,
       totalPrice,
@@ -562,7 +630,8 @@ function buildGdsClassesForFlight(params: {
       changeable: spec.changeable,
       refundPolicyNote: spec.note,
       isSearchedCabin: spec.cabinCode === searchedCode,
-      source: override?.source ?? (liveItem ? 'Live Fare Matrix' : 'MTI GDS Tariff'),
+      source: override?.source ?? (liveItem ? (isMultiCity ? 'Live Multi-City RBD' : 'Live Fare Matrix') : (isMultiCity ? 'MTI Multi-City GDS' : 'MTI GDS Tariff')),
+      legBreakdown,
     };
   });
 
@@ -863,6 +932,48 @@ export function normalizePricelineFlights(
       };
     }
 
+    const roundWayLegsMeta: GdsLegInputMeta[] | undefined = returnLeg
+      ? [
+          {
+            legIndex: 1,
+            legLabel: 'Outbound',
+            route: `${outOrigin} → ${outDest}`,
+            flightNumber: flightNum,
+            airline: airlineName,
+            airlineCode,
+            seatsBaseline: availableSeats,
+            weightShare: 0.52,
+            checkedBaggage: baggageSummary.checked,
+            carryOn: baggageSummary.carryOn,
+          },
+          {
+            legIndex: 2,
+            legLabel: 'Return',
+            route: `${returnLeg.origin} → ${returnLeg.destination}`,
+            flightNumber: returnLeg.flightNumber,
+            airline: returnLeg.airline,
+            airlineCode: returnLeg.airlineCode,
+            seatsBaseline: Math.max(1, availableSeats - 1),
+            weightShare: 0.48,
+            checkedBaggage: baggageSummary.checked,
+            carryOn: baggageSummary.carryOn,
+          },
+        ]
+      : [
+          {
+            legIndex: 1,
+            legLabel: 'Outbound',
+            route: `${outOrigin} → ${outDest}`,
+            flightNumber: flightNum,
+            airline: airlineName,
+            airlineCode,
+            seatsBaseline: availableSeats,
+            weightShare: 1,
+            checkedBaggage: baggageSummary.checked,
+            carryOn: baggageSummary.carryOn,
+          },
+        ];
+
     const baseEcoPrice = Math.round((totalUsd / cabinMeta.multiplier) * 100) / 100;
     const searchedRbd = String(firstSeg.bookingClass ?? firstSeg.rbd ?? cabinMeta.rbd).slice(0, 2).toUpperCase();
     const seatBreakdown = buildSeatBreakdownForAircraft({
@@ -886,11 +997,21 @@ export function normalizePricelineFlights(
       baggage: baggageSummary,
       liveItem: item,
       liveSlice: firstSlice,
+      legsMeta: roundWayLegsMeta,
       seed: i + 1,
     });
+    const lowestPlGds = gdsClasses.find((g) => g.seatsAvailable > 0) ?? gdsClasses[0];
     if (returnLeg) {
-      returnLeg.bookingCode = searchedRbd;
-      returnLeg.availableSeats = availableSeats;
+      const retLb = lowestPlGds?.legBreakdown?.[1];
+      returnLeg.legIndex = 2;
+      returnLeg.legLabel = 'Return';
+      returnLeg.bookingCode = retLb?.rbd ?? lowestPlGds?.rbd ?? searchedRbd;
+      returnLeg.cabinName = retLb?.cabinName ?? lowestPlGds?.cabinName ?? cabinMeta.name;
+      returnLeg.fareBasis = retLb?.fareBasis ?? lowestPlGds?.fareBasis;
+      returnLeg.availableSeats = retLb?.seatsAvailable ?? availableSeats;
+      returnLeg.checkedBaggage = retLb?.checkedBaggage ?? baggageSummary.checked;
+      returnLeg.carryOn = retLb?.carryOn ?? baggageSummary.carryOn;
+      returnLeg.legFare = retLb?.legTotalPrice ?? Math.round(totalUsd * 0.48 * 100) / 100;
     }
 
     normalized.push({
@@ -1316,6 +1437,49 @@ export function buildFallbackFlights(params: {
           })
         : null;
 
+    const fallbackLegsMeta: GdsLegInputMeta[] =
+      isRoundWay && effectiveReturnDate && retBuilt
+        ? [
+            {
+              legIndex: 1,
+              legLabel: 'Outbound',
+              route: `${o} → ${d}`,
+              flightNumber: row.num,
+              airline: row.airline,
+              airlineCode: row.code,
+              seatsBaseline: row.seatsLeft,
+              weightShare: 0.52,
+              checkedBaggage: baggageSummary.checked,
+              carryOn: baggageSummary.carryOn,
+            },
+            {
+              legIndex: 2,
+              legLabel: 'Return',
+              route: `${d} → ${o}`,
+              flightNumber: row.retNum,
+              airline: row.airline,
+              airlineCode: row.code,
+              seatsBaseline: Math.max(2, row.seatsLeft - 1),
+              weightShare: 0.48,
+              checkedBaggage: baggageSummary.checked,
+              carryOn: baggageSummary.carryOn,
+            },
+          ]
+        : [
+            {
+              legIndex: 1,
+              legLabel: 'Outbound',
+              route: `${o} → ${d}`,
+              flightNumber: row.num,
+              airline: row.airline,
+              airlineCode: row.code,
+              seatsBaseline: row.seatsLeft,
+              weightShare: 1,
+              checkedBaggage: baggageSummary.checked,
+              carryOn: baggageSummary.carryOn,
+            },
+          ];
+
     const seatBreakdown = buildSeatBreakdownForAircraft({
       aircraft: row.aircraft,
       searchedCabin: params.cabinClass,
@@ -1335,11 +1499,13 @@ export function buildFallbackFlights(params: {
       isRoundWay,
       refundable: row.refundable,
       baggage: baggageSummary,
+      legsMeta: fallbackLegsMeta,
       seed: idx + 1,
     });
 
     const lowestGds = gdsClasses.find((g) => g.seatsAvailable > 0) ?? gdsClasses[0];
     const effectiveBookingRbd = lowestGds?.rbd ?? cabinMeta.rbd;
+    const retLegDetail = lowestGds?.legBreakdown?.[1];
 
     return {
       id: `ref_flt_${o}_${d}_${isRoundWay ? 'rt' : 'ow'}_${idx}`,
@@ -1365,6 +1531,8 @@ export function buildFallbackFlights(params: {
       returnLeg:
         isRoundWay && effectiveReturnDate && retBuilt
           ? {
+              legIndex: 2,
+              legLabel: 'Return',
               airline: row.airline,
               airlineCode: row.code,
               flightNumber: row.retNum,
@@ -1379,8 +1547,13 @@ export function buildFallbackFlights(params: {
               arrivalTime: retBuilt.arrivalTime,
               durationMinutes: retBuilt.totalDuration,
               stops: row.hubs.length,
-              bookingCode: effectiveBookingRbd,
-              availableSeats: Math.max(2, row.seatsLeft - 1),
+              bookingCode: retLegDetail?.rbd ?? effectiveBookingRbd,
+              cabinName: retLegDetail?.cabinName ?? lowestGds?.cabinName ?? cabinDisplay,
+              fareBasis: retLegDetail?.fareBasis ?? lowestGds?.fareBasis,
+              availableSeats: retLegDetail?.seatsAvailable ?? Math.max(2, row.seatsLeft - 1),
+              checkedBaggage: retLegDetail?.checkedBaggage ?? baggageSummary.checked,
+              carryOn: retLegDetail?.carryOn ?? baggageSummary.carryOn,
+              legFare: retLegDetail?.legTotalPrice ?? Math.round((lowestGds?.totalPrice ?? price) * 0.48 * 100) / 100,
               transitSummary: retBuilt.transitSummary,
               segments: retBuilt.segments,
             }
@@ -1760,6 +1933,49 @@ export function mapManualFlightToResult(
   const base = Math.round(rawBase * 100) / 100;
   const baseEcoTotal = Math.round((base / cabinMeta.multiplier) * 100) / 100;
 
+  const manualLegsMeta: GdsLegInputMeta[] =
+    isRoundWay && effectiveReturnDate && returnLeg
+      ? [
+          {
+            legIndex: 1,
+            legLabel: 'Outbound',
+            route: `${originUpper} → ${destUpper}`,
+            flightNumber: mf.flightNumber.toUpperCase(),
+            airline: mf.airline,
+            airlineCode: mf.airlineCode.toUpperCase(),
+            seatsBaseline: mf.availableSeats,
+            weightShare: ret ? mf.basePrice / Math.max(1, mf.basePrice + ret.basePrice) : 0.52,
+            checkedBaggage: baggageSummary.checked,
+            carryOn: baggageSummary.carryOn,
+          },
+          {
+            legIndex: 2,
+            legLabel: 'Return',
+            route: `${returnLeg.origin} → ${returnLeg.destination}`,
+            flightNumber: returnLeg.flightNumber,
+            airline: returnLeg.airline,
+            airlineCode: returnLeg.airlineCode,
+            seatsBaseline: ret ? ret.availableSeats : mf.availableSeats,
+            weightShare: ret ? ret.basePrice / Math.max(1, mf.basePrice + ret.basePrice) : 0.48,
+            checkedBaggage: baggageSummary.checked,
+            carryOn: baggageSummary.carryOn,
+          },
+        ]
+      : [
+          {
+            legIndex: 1,
+            legLabel: 'Outbound',
+            route: `${originUpper} → ${destUpper}`,
+            flightNumber: mf.flightNumber.toUpperCase(),
+            airline: mf.airline,
+            airlineCode: mf.airlineCode.toUpperCase(),
+            seatsBaseline: mf.availableSeats,
+            weightShare: 1,
+            checkedBaggage: baggageSummary.checked,
+            carryOn: baggageSummary.carryOn,
+          },
+        ];
+
   const manualGdsClasses = buildGdsClassesForFlight({
     aircraft,
     airlineCode: mf.airlineCode.toUpperCase(),
@@ -1771,9 +1987,22 @@ export function mapManualFlightToResult(
     isRoundWay,
     refundable: mf.refundable,
     baggage: baggageSummary,
+    legsMeta: manualLegsMeta,
     seed: 3,
   });
   const manualLowestGds = manualGdsClasses.find((g) => g.seatsAvailable > 0) ?? manualGdsClasses[0];
+  if (returnLeg) {
+    const retLb = manualLowestGds?.legBreakdown?.[1];
+    returnLeg.legIndex = 2;
+    returnLeg.legLabel = 'Return';
+    returnLeg.bookingCode = retLb?.rbd ?? manualLowestGds?.rbd ?? cabinMeta.rbd;
+    returnLeg.cabinName = retLb?.cabinName ?? manualLowestGds?.cabinName ?? cabinMeta.name;
+    returnLeg.fareBasis = retLb?.fareBasis ?? manualLowestGds?.fareBasis;
+    returnLeg.availableSeats = retLb?.seatsAvailable ?? (ret ? ret.availableSeats : mf.availableSeats);
+    returnLeg.checkedBaggage = retLb?.checkedBaggage ?? baggageSummary.checked;
+    returnLeg.carryOn = retLb?.carryOn ?? baggageSummary.carryOn;
+    returnLeg.legFare = retLb?.legTotalPrice;
+  }
 
   return {
     id: isRoundWay ? `${mf.id}_rt` : mf.id,
@@ -1823,6 +2052,309 @@ export function mapManualFlightToResult(
       idx === 0 && mf.baggageAllowance ? { ...opt, checkedBaggage: mf.baggageAllowance } : opt,
     ),
   };
+}
+
+function toFlightLegFromResult(res: FlightResult, legIndex: number, legLabel: string): FlightLeg {
+  const lowestGds = (res.gdsClasses ?? []).slice().sort((a, b) => a.totalPrice - b.totalPrice)[0];
+  return {
+    legIndex,
+    legLabel,
+    airline: res.airline,
+    airlineCode: res.airlineCode,
+    flightNumber: res.flightNumber,
+    aircraft: res.aircraft,
+    origin: res.origin,
+    originCity: res.originCity,
+    originAirport: res.originAirport,
+    destination: res.destination,
+    destinationCity: res.destinationCity,
+    destinationAirport: res.destinationAirport,
+    departureTime: res.departureTime,
+    arrivalTime: res.arrivalTime,
+    durationMinutes: res.durationMinutes,
+    stops: res.stops,
+    bookingCode: lowestGds?.rbd ?? res.bookingCode,
+    cabinName: lowestGds?.cabinName ?? res.cabinName,
+    fareBasis: lowestGds?.fareBasis,
+    availableSeats: lowestGds?.seatsAvailable ?? res.availableSeats,
+    checkedBaggage: lowestGds?.checkedBaggage ?? res.baggageSummary?.checked,
+    carryOn: lowestGds?.carryOn ?? res.baggageSummary?.carryOn,
+    legFare: lowestGds?.totalPrice ?? res.basePrice,
+    transitSummary: res.transitSummary,
+    segments: res.segments,
+    gdsClasses: res.gdsClasses,
+  };
+}
+
+export function combineMultiCityFlightLegs(params: {
+  legResultsMatrix: FlightResult[][];
+  legs: MultiCityLegInput[];
+  cabinClass: string;
+  providerOverride?: string;
+}): FlightResult[] {
+  const { legResultsMatrix, legs, cabinClass, providerOverride } = params;
+  if (legResultsMatrix.length < 2 || legResultsMatrix.some((arr) => arr.length === 0)) {
+    return [];
+  }
+
+  const cabinMeta = getCabinMeta(cabinClass);
+  const legCount = legResultsMatrix.length;
+  const sortedPerLeg = legResultsMatrix.map((arr) =>
+    [...arr].sort((a, b) => a.basePrice - b.basePrice),
+  );
+
+  // Build candidate combinations: prioritize same-airline through itineraries first, then cheapest/diverse interline pairings
+  const combos: FlightResult[][] = [];
+  const seenKey = new Set<string>();
+
+  const pushCombo = (combo: FlightResult[]) => {
+    const key = combo.map((c) => `${c.airlineCode}_${c.flightNumber}_${c.departureTime}`).join('|');
+    if (seenKey.has(key)) return;
+    seenKey.add(key);
+    combos.push(combo);
+  };
+
+  // 1) Same-carrier combinations across all legs
+  const firstLegAirlines = Array.from(new Set(sortedPerLeg[0].map((f) => f.airlineCode)));
+  for (const code of firstLegAirlines) {
+    const matched = sortedPerLeg.map((legList) => legList.find((f) => f.airlineCode === code));
+    if (matched.every(Boolean)) {
+      pushCombo(matched as FlightResult[]);
+    }
+  }
+
+  // 2) Interline & ranked fare combinations (cheapest, fastest, direct-preferred, mixed airlines)
+  const topCandidatesPerLeg = sortedPerLeg.map((legList) => {
+    const directFirst = [...legList].sort((a, b) => (a.stops !== b.stops ? a.stops - b.stops : a.basePrice - b.basePrice));
+    const merged: FlightResult[] = [];
+    for (const f of [...legList.slice(0, 4), ...directFirst.slice(0, 3)]) {
+      if (!merged.some((m) => m.id === f.id)) merged.push(f);
+    }
+    return merged.slice(0, 5);
+  });
+
+  for (let i = 0; i < topCandidatesPerLeg[0].length && combos.length < 10; i++) {
+    const baseChoice = [topCandidatesPerLeg[0][i]];
+    for (let lIdx = 1; lIdx < legCount; lIdx++) {
+      const pool = topCandidatesPerLeg[lIdx];
+      const sameCarrier = pool.find((f) => f.airlineCode === topCandidatesPerLeg[0][i].airlineCode);
+      const picked = sameCarrier && i % 2 === 0 ? sameCarrier : pool[(i + lIdx - 1) % pool.length];
+      baseChoice.push(picked);
+    }
+    pushCombo(baseChoice);
+  }
+
+  // 3) Extra fastest combination across legs
+  const fastestCombo = sortedPerLeg.map((legList) =>
+    [...legList].sort((a, b) => a.durationMinutes - b.durationMinutes)[0],
+  );
+  pushCombo(fastestCombo);
+
+  return combos.slice(0, 10).map((combo, idx) => {
+    const multiLegs: FlightLeg[] = combo.map((res, lIdx) =>
+      toFlightLegFromResult(res, lIdx + 1, `Leg ${lIdx + 1}`),
+    );
+    const first = combo[0];
+    const last = combo[combo.length - 1];
+    const uniqueAirlines = Array.from(new Set(combo.map((c) => c.airline)));
+    const isSingleCarrier = uniqueAirlines.length === 1;
+    const isAllDomestic = combo.every((c) => c.flightScope === 'domestic');
+
+    const rawLegPrices = combo.map((c) => Math.max(15, c.basePrice));
+    const rawSum = rawLegPrices.reduce((s, p) => s + p, 0);
+    // Multi-city through-ticket synergy discount (~5% for single carrier, ~2% for interline)
+    const synergyFactor = isSingleCarrier ? 0.95 : 0.98;
+    const totalPrice = Math.round(rawSum * synergyFactor * 100) / 100;
+
+    const totalDuration = combo.reduce((s, c) => s + c.durationMinutes, 0);
+    const totalStops = combo.reduce((s, c) => s + c.stops, 0);
+    const allRefundable = combo.every((c) => c.refundable);
+    const minSeats = Math.max(1, Math.min(...combo.map((c) => c.availableSeats ?? 9)));
+    const allLive = combo.every((c) => c.provider === 'Priceline Live');
+
+    const baggagePiecesMin = Math.min(...combo.map((c) => c.baggageSummary?.checkedPieces ?? (isAllDomestic ? 1 : 2)));
+    const baggageKgMin = Math.min(...combo.map((c) => c.baggageSummary?.checkedWeightKg ?? (isAllDomestic ? 20 : 30)));
+    const baggageSummary: FlightBaggageSummary = {
+      carryOn: first.baggageSummary?.carryOn || cabinMeta.carryOn,
+      checked: `${baggageKgMin}kg (${baggagePiecesMin} ${baggagePiecesMin > 1 ? 'Pcs' : 'Pc'})`,
+      checkedPieces: baggagePiecesMin,
+      checkedWeightKg: baggageKgMin,
+      sourceLabel: allLive ? 'Live Multi-City Carrier Feed' : isSingleCarrier ? 'Through-Carrier Multi-City Rule' : 'Interline Multi-City Tariff',
+    };
+
+    const legsMeta: GdsLegInputMeta[] = multiLegs.map((leg, lIdx) => ({
+      legIndex: lIdx + 1,
+      legLabel: `Leg ${lIdx + 1}`,
+      route: `${leg.origin} → ${leg.destination}`,
+      flightNumber: leg.flightNumber,
+      airline: leg.airline,
+      airlineCode: leg.airlineCode,
+      seatsBaseline: leg.availableSeats ?? 9,
+      weightShare: rawLegPrices[lIdx] / Math.max(1, rawSum),
+      checkedBaggage: leg.checkedBaggage,
+      carryOn: leg.carryOn,
+    }));
+
+    const gdsClasses = buildGdsClassesForFlight({
+      aircraft: first.aircraft || 'Commercial Jet',
+      airlineCode: first.airlineCode,
+      searchedCabin: cabinClass,
+      searchedRbd: cabinMeta.rbd,
+      searchedPrice: totalPrice,
+      searchedSeats: minSeats,
+      isDomestic: isAllDomestic,
+      isRoundWay: false,
+      isMultiCity: true,
+      refundable: allRefundable,
+      baggage: baggageSummary,
+      liveItem: allLive ? {} : undefined,
+      legsMeta,
+      seed: idx + 2,
+    });
+
+    const lowestGds = gdsClasses.find((g) => g.seatsAvailable > 0) ?? gdsClasses[0];
+    const effectiveRbd = lowestGds?.rbd ?? cabinMeta.rbd;
+
+    // Sync each leg's initial active RBD/fareBasis/fare from the lowest GDS class breakdown
+    const syncedLegs: FlightLeg[] = multiLegs.map((leg, lIdx) => {
+      const lb = lowestGds?.legBreakdown?.[lIdx];
+      return {
+        ...leg,
+        bookingCode: lb?.rbd ?? effectiveRbd,
+        cabinName: lb?.cabinName ?? lowestGds?.cabinName ?? leg.cabinName,
+        fareBasis: lb?.fareBasis ?? lowestGds?.fareBasis,
+        availableSeats: lb?.seatsAvailable ?? leg.availableSeats,
+        checkedBaggage: lb?.checkedBaggage ?? leg.checkedBaggage,
+        carryOn: lb?.carryOn ?? leg.carryOn,
+        legFare: lb?.legTotalPrice ?? leg.legFare,
+      };
+    });
+
+    const transitParts = syncedLegs
+      .filter((l) => l.stops > 0 && l.transitSummary)
+      .map((l) => `${l.legLabel} (${l.origin}→${l.destination}): ${l.transitSummary}`);
+    const transitSummary =
+      transitParts.length > 0
+        ? transitParts.join(' | ')
+        : `Direct Non-Stop across all ${syncedLegs.length} legs`;
+
+    const baseEcoPrice = Math.round(((lowestGds?.totalPrice ?? totalPrice) / cabinMeta.multiplier) * 100) / 100;
+    const seatBreakdown = buildSeatBreakdownForAircraft({
+      aircraft: first.aircraft || 'Boeing 777-300ER',
+      searchedCabin: cabinClass,
+      searchedSeats: lowestGds?.seatsAvailable ?? minSeats,
+      baseEcoPrice,
+      isDomestic: isAllDomestic,
+      seed: idx + 2,
+    });
+
+    const airlineLabel = isSingleCarrier
+      ? first.airline
+      : uniqueAirlines.length === 2
+        ? `${uniqueAirlines[0]} + ${uniqueAirlines[1]}`
+        : `${first.airline} + ${uniqueAirlines.length - 1} Partners`;
+
+    const routeSlug = legs.map((l) => l.origin).concat(last.destination).join('_');
+
+    return {
+      id: `mc_${routeSlug}_${idx}_${first.airlineCode}`,
+      flightScope: isAllDomestic ? 'domestic' : 'international',
+      tripType: 'multicity',
+      returnDate: legs[legs.length - 1]?.departureDate,
+      airline: airlineLabel,
+      airlineCode: first.airlineCode,
+      flightNumber: syncedLegs.map((l) => l.flightNumber).join(' + '),
+      aircraft: isSingleCarrier ? first.aircraft : 'Multi-Carrier Fleet',
+      origin: first.origin,
+      originCity: first.originCity,
+      originAirport: first.originAirport,
+      destination: last.destination,
+      destinationCity: last.destinationCity,
+      destinationAirport: last.destinationAirport,
+      departureTime: first.departureTime,
+      arrivalTime: last.arrivalTime,
+      durationMinutes: totalDuration,
+      stops: totalStops,
+      transitSummary,
+      segments: first.segments,
+      multiLegs: syncedLegs,
+      cabinClass,
+      cabinName: lowestGds?.cabinName ?? cabinMeta.name,
+      bookingCode: effectiveRbd,
+      availableSeats: lowestGds?.seatsAvailable ?? minSeats,
+      seatBreakdown,
+      gdsClasses,
+      baggageSummary,
+      basePrice: lowestGds?.totalPrice ?? totalPrice,
+      taxAmount: lowestGds?.taxFare ?? Math.round(totalPrice * 0.25 * 100) / 100,
+      currency: first.currency || 'USD',
+      provider: providerOverride ?? (allLive ? 'Priceline Live' : 'MTI Fare Engine'),
+      refundable: lowestGds?.refundable ?? allRefundable,
+      loyaltyPoints: Math.max(150, Math.round((lowestGds?.totalPrice ?? totalPrice) * 2.6)),
+      fareOptions: buildFlightFareTiers(
+        lowestGds?.totalPrice ?? totalPrice,
+        lowestGds?.cabinName ?? cabinMeta.name,
+        allRefundable,
+        baggageSummary,
+        gdsClasses,
+      ),
+    };
+  });
+}
+
+export function buildMultiCityFallbackFlights(params: {
+  legs: MultiCityLegInput[];
+  cabinClass: string;
+}): FlightResult[] {
+  const cleanLegs = params.legs.filter(
+    (l) => l.origin && l.destination && l.origin.toUpperCase() !== l.destination.toUpperCase() && l.departureDate,
+  );
+  if (cleanLegs.length < 2) return [];
+  const matrix = cleanLegs.map((leg) =>
+    buildFallbackFlights({
+      origin: leg.origin.toUpperCase(),
+      destination: leg.destination.toUpperCase(),
+      departureDate: leg.departureDate,
+      tripType: 'oneway',
+      cabinClass: params.cabinClass,
+    }),
+  );
+  return combineMultiCityFlightLegs({
+    legResultsMatrix: matrix,
+    legs: cleanLegs,
+    cabinClass: params.cabinClass,
+    providerOverride: 'MTI Fare Engine',
+  });
+}
+
+export function buildMultiCityManualFlights(params: {
+  manualFlights: ManualFlight[];
+  legs: MultiCityLegInput[];
+  cabinClass: string;
+}): FlightResult[] {
+  const cleanLegs = params.legs.filter(
+    (l) => l.origin && l.destination && l.origin.toUpperCase() !== l.destination.toUpperCase() && l.departureDate,
+  );
+  if (cleanLegs.length < 2) return [];
+
+  const matrix = cleanLegs.map((leg) =>
+    params.manualFlights
+      .filter(
+        (mf) =>
+          mf.active &&
+          mf.origin.toUpperCase() === leg.origin.toUpperCase() &&
+          mf.destination.toUpperCase() === leg.destination.toUpperCase(),
+      )
+      .map((mf) => mapManualFlightToResult(mf, leg.departureDate, { tripType: 'oneway' })),
+  );
+
+  if (matrix.some((arr) => arr.length === 0)) return [];
+  return combineMultiCityFlightLegs({
+    legResultsMatrix: matrix,
+    legs: cleanLegs,
+    cabinClass: params.cabinClass,
+    providerOverride: 'MTI Direct Fare',
+  });
 }
 
 export function buildFallbackHotels(params: {

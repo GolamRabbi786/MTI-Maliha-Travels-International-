@@ -20,6 +20,36 @@
     font-variant-numeric: tabular-nums;
   }
 
+  button:not(:disabled) {
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 180ms ease,
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease,
+      opacity 160ms ease;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.975);
+  }
+
+  input,
+  select,
+  textarea {
+    transition:
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    border-color: #00026E;
+    box-shadow: 0 0 0 3px rgba(0, 2, 110, 0.1);
+  }
+
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
@@ -27,5 +57,520 @@
   textarea:focus-visible {
     outline: 2px solid #1d4ed8;
     outline-offset: 2px;
+  }
+}
+
+/* =========================================================
+   Airline Crest & Service Emblem Compositor Animations
+   ========================================================= */
+@keyframes mtiJetCruise {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(2.2px, -2px, 0) rotate(-3deg);
+  }
+}
+
+@keyframes mtiOrbitSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mtiOrbitReverse {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes mtiContrailPulse {
+  0%, 100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes mtiSvcFlightPlane {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(1.6px, -1.6px, 0) rotate(-4deg);
+  }
+}
+
+@keyframes mtiSvcHotelLift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -1px, 0);
+  }
+}
+
+@keyframes mtiSvcWindowGlow {
+  0%, 100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes mtiSvcCompassSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mtiSvcPinBounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+@keyframes mtiSvcVisaStamp {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+@keyframes mtiSvcGiftFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -1.6px, 0) rotate(-1.5deg);
+  }
+}
+
+/* =========================================================
+   Search Boxes, Airline Badges, Flags, CTAs & Loaders
+   ========================================================= */
+@keyframes mtiDropdownEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.982);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mtiModalEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mtiSheenSweep {
+  0% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+  }
+  45%, 100% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+  }
+}
+
+@keyframes mtiFlagWave {
+  0%, 100% {
+    transform: perspective(140px) rotateY(0deg) skewY(0deg) scale(1);
+  }
+  35% {
+    transform: perspective(140px) rotateY(9deg) skewY(-1deg) scale(1.02);
+  }
+  70% {
+    transform: perspective(140px) rotateY(-7deg) skewY(1deg) scale(1.01);
+  }
+}
+
+@keyframes mtiRadarPing {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes mtiIndeterminateSlide {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(240%, 0, 0);
+  }
+}
+
+@keyframes mtiSkeletonShimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(160%, 0, 0);
+  }
+}
+
+.mti-orbit-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiOrbitSpin 26s linear infinite;
+}
+
+.mti-orbit-fast {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiOrbitSpin 2.6s linear infinite;
+}
+
+.mti-orbit-reverse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiOrbitReverse 4.2s linear infinite;
+}
+
+.mti-jet-cruise {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiJetCruise 3.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.mti-contrail-pulse {
+  animation: mtiContrailPulse 3.2s ease-in-out infinite;
+}
+
+.mti-logo-group:hover .mti-jet-cruise {
+  animation-duration: 1.5s;
+}
+
+.mti-svc-flight-plane {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiSvcFlightPlane 3.2s ease-in-out infinite;
+}
+
+.mti-svc-hotel-lift {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: mtiSvcHotelLift 3.6s ease-in-out infinite;
+}
+
+.mti-svc-win-1 {
+  animation: mtiSvcWindowGlow 2.4s ease-in-out infinite;
+}
+
+.mti-svc-win-2 {
+  animation: mtiSvcWindowGlow 2.4s ease-in-out 1.2s infinite;
+}
+
+.mti-svc-compass-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiSvcCompassSpin 14s linear infinite;
+}
+
+.mti-svc-pin-bounce {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: mtiSvcPinBounce 2.6s ease-in-out infinite;
+}
+
+.mti-svc-visa-stamp {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiSvcVisaStamp 2.8s ease-in-out infinite;
+}
+
+.mti-svc-gift-float {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mtiSvcGiftFloat 3s ease-in-out infinite;
+}
+
+.mti-svc-shimmer {
+  animation: mtiContrailPulse 2s ease-in-out infinite;
+}
+
+.mti-svc-emblem.mti-svc-active .mti-svc-flight-plane,
+.group:hover .mti-svc-flight-plane {
+  animation-duration: 1.4s;
+}
+
+.mti-svc-emblem.mti-svc-active .mti-svc-pin-bounce,
+.group:hover .mti-svc-pin-bounce {
+  animation-duration: 1.3s;
+}
+
+.mti-svc-emblem.mti-svc-active .mti-svc-visa-stamp,
+.group:hover .mti-svc-visa-stamp {
+  animation-duration: 1.4s;
+}
+
+.mti-svc-emblem.mti-svc-active .mti-svc-gift-float,
+.group:hover .mti-svc-gift-float {
+  animation-duration: 1.5s;
+}
+
+/* Search Box Interactive Styling */
+.mti-search-box {
+  position: relative;
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    background-color 180ms ease;
+}
+
+.mti-search-box:hover,
+.mti-search-box:focus-within {
+  border-color: rgba(0, 2, 110, 0.55);
+  box-shadow: 0 8px 22px -10px rgba(0, 2, 110, 0.25), 0 0 0 2px rgba(252, 205, 3, 0.35);
+  transform: translate3d(0, -1px, 0);
+}
+
+.mti-search-box-header {
+  position: relative;
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease,
+    background-color 180ms ease;
+}
+
+.mti-search-box-header:hover,
+.mti-search-box-header:focus-within {
+  border-color: rgba(252, 205, 3, 0.65);
+  background-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.35);
+  transform: translate3d(0, -1px, 0);
+}
+
+.mti-dropdown-enter {
+  animation: mtiDropdownEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mti-modal-enter {
+  animation: mtiModalEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mti-card-interactive {
+  transition:
+    transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 220ms ease,
+    border-color 200ms ease;
+}
+
+.mti-card-interactive:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 12px 26px -12px rgba(0, 2, 110, 0.18);
+  border-color: rgba(0, 2, 110, 0.28);
+}
+
+/* Primary CTA Sheen Animation */
+.mti-cta-sheen {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.mti-cta-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  animation: mtiSheenSweep 4.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.mti-cta-sheen:hover {
+  transform: translate3d(0, -1px, 0);
+  box-shadow: 0 10px 22px -8px rgba(0, 2, 110, 0.32);
+}
+
+/* Swap Button Spin */
+.mti-swap-btn svg {
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mti-swap-btn:hover svg {
+  transform: rotate(180deg);
+}
+
+/* Airline Badge Sheen & Hover Elevation */
+.mti-airline-badge {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 190ms ease,
+    border-color 190ms ease;
+}
+
+.mti-airline-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    105deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(252, 205, 3, 0.22) 48%,
+    rgba(255, 255, 255, 0.5) 55%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translate3d(-150%, 0, 0) skewX(-20deg);
+  pointer-events: none;
+  animation: mtiSheenSweep 7s ease-in-out infinite;
+}
+
+.mti-airline-badge:hover,
+.group:hover .mti-airline-badge {
+  transform: translate3d(0, -1px, 0) scale(1.06);
+  border-color: rgba(0, 2, 110, 0.45);
+  box-shadow: 0 6px 14px -6px rgba(0, 2, 110, 0.26);
+}
+
+/* Country Flag Silk Flutter & Gloss */
+.mti-flag-badge {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  transform-origin: left center;
+  animation: mtiFlagWave 4.6s ease-in-out infinite;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.mti-flag-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%);
+  pointer-events: none;
+}
+
+.mti-flag-badge:hover,
+.group:hover .mti-flag-badge {
+  transform: scale(1.1);
+  box-shadow: 0 3px 8px rgba(0, 2, 110, 0.2);
+}
+
+/* Loading Radar, Progress & Skeleton Shimmer */
+.mti-radar-ping {
+  animation: mtiRadarPing 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.mti-radar-ping-delay {
+  animation: mtiRadarPing 1.9s cubic-bezier(0.16, 1, 0.3, 1) 0.9s infinite;
+}
+
+.mti-progress-track {
+  position: relative;
+  overflow: hidden;
+}
+
+.mti-progress-bar {
+  width: 42%;
+  animation: mtiIndeterminateSlide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mti-shimmer-line {
+  position: relative;
+  overflow: hidden;
+  background-color: #edf2f7;
+}
+
+.mti-shimmer-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: mtiSkeletonShimmer 1.35s ease-in-out infinite;
+}
+
+/* Admin Motion Presets */
+html[data-motion="balanced"] .mti-airline-badge::after,
+html[data-motion="balanced"] .mti-cta-sheen::after {
+  animation-duration: 9s;
+}
+
+html[data-motion="balanced"] .mti-flag-badge {
+  animation-duration: 7.5s;
+}
+
+html[data-motion="calm"] .mti-orbit-spin,
+html[data-motion="calm"] .mti-jet-cruise,
+html[data-motion="calm"] .mti-contrail-pulse,
+html[data-motion="calm"] .mti-svc-flight-plane,
+html[data-motion="calm"] .mti-svc-hotel-lift,
+html[data-motion="calm"] .mti-svc-win-1,
+html[data-motion="calm"] .mti-svc-win-2,
+html[data-motion="calm"] .mti-svc-compass-spin,
+html[data-motion="calm"] .mti-svc-pin-bounce,
+html[data-motion="calm"] .mti-svc-visa-stamp,
+html[data-motion="calm"] .mti-svc-gift-float,
+html[data-motion="calm"] .mti-svc-shimmer,
+html[data-motion="calm"] .mti-flag-badge,
+html[data-motion="calm"] .mti-airline-badge::after,
+html[data-motion="calm"] .mti-cta-sheen::after {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mti-orbit-spin,
+  .mti-jet-cruise,
+  .mti-contrail-pulse,
+  .mti-svc-flight-plane,
+  .mti-svc-hotel-lift,
+  .mti-svc-win-1,
+  .mti-svc-win-2,
+  .mti-svc-compass-spin,
+  .mti-svc-pin-bounce,
+  .mti-svc-visa-stamp,
+  .mti-svc-gift-float,
+  .mti-svc-shimmer,
+  .mti-flag-badge,
+  .mti-airline-badge::after,
+  .mti-cta-sheen::after,
+  .mti-dropdown-enter,
+  .mti-modal-enter {
+    animation: none !important;
+    transform: none !important;
   }
 }

@@ -11,6 +11,7 @@ import {
   Edit3,
   Eye,
   FileCheck2,
+  FileText,
   Globe,
   Image as ImageIcon,
   Inbox,
@@ -20,36 +21,52 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Send,
   Settings,
   ShieldCheck,
   Sliders,
   Star,
   Tag,
+  Ticket,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { MTILogo } from './TopNav.tsx';
 import { AirlineLogo, CountryFlag } from './AirlineLogo.tsx';
+import {
+  applyMotionMode,
+  AviationLoader,
+  getMotionMode,
+  InlineSpinner,
+  type MotionMode,
+} from './BrandEmblems.tsx';
 import { PaymentLogo } from './PaymentLogos.tsx';
 import { PAYMENT_METHODS } from './PaymentGatewayView.tsx';
 import { AirlineCombobox, FlightLocationCombobox } from './SearchControls.tsx';
 import {
+  ensureGlobalAirportsLoaded,
+  findAirportByCode,
+  getGlobalAirportsCount,
   IATA_AIRLINES,
-  IATA_AIRPORTS,
   searchIataAirlines,
   searchIataAirportsAndAirlines,
+  subscribeGlobalAirports,
 } from '../lib/iataDirectory.ts';
+import { buildGdsClassesForFlight } from '../lib/travelNormalizers.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
   computeAdminMetrics,
   DEFAULT_BUSINESS_SETTINGS,
   filterAndPaginate,
+  formatUserFacingError,
   generateBookingRef,
+  validateBookingInput,
   validateManualFlightInput,
   validatePackageInput,
   validateSettingsInput,
 } from '../lib/businessLogic.ts';
+import { downloadETicketPdf } from '../lib/eticketPdf.ts';
 import {
   createBookingDoc,
   createManualFlightDoc,
@@ -61,6 +78,7 @@ import {
   deletePackageDoc,
   deletePromotionDoc,
   deleteReviewDoc,
+  deleteStaffInviteAdmin,
   deleteVisaCountryDoc,
   fetchAllBookingsAdmin,
   fetchAllInquiriesAdmin,
@@ -71,7 +89,9 @@ import {
   fetchAllUsersAdmin,
   fetchAllVisaCountriesAdmin,
   fetchAuditLogsAdmin,
+  fetchStaffInvitesAdmin,
   saveGlobalSettings,
+  saveStaffInviteAdmin,
   saveVisaCountryDoc,
   seedStarterCatalogAndSettings,
   updateBookingAdmin,
@@ -94,6 +114,7 @@ import type {
   PackageCategory,
   Promotion,
   Review,
+  StaffInvite,
   TravelPackage,
   UserProfile,
   UserRole,
@@ -128,10 +149,12 @@ const PRESET_GALLERY_IMAGES = [
 ];
 
 export function AdminDashboard() {
-  const { isAdmin, isStaffOrAdmin, settings, refreshSettings, refreshCatalog, formatPrice } = useAuth();
+  const { isAdmin, settings, currency, refreshSettings, refreshCatalog, formatPrice } = useAuth();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [motionMode, setMotionModeState] = useState<MotionMode>(() => getMotionMode());
+  const [airportCount, setAirportCount] = useState(() => getGlobalAirportsCount());
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -143,7 +166,16 @@ export function AdminDashboard() {
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [inviteForm, setInviteForm] = useState({
+    email: '',
+    fullName: '',
+    role: 'staff' as 'staff' | 'manager',
+    department: '',
+    active: true,
+    notes: '',
+  });
 
   const [apiReport, setApiReport] = useState<{
     priceline: { configured: boolean; reachable: boolean; status: number | null; latencyMs: number | null };
@@ -156,6 +188,7 @@ export function AdminDashboard() {
   const [bkStatus, setBkStatus] = useState<string>('all');
   const [bkType, setBkType] = useState<string>('all');
   const [bkPayStatus, setBkPayStatus] = useState<string>('all');
+  const [bkTicketDelivery, setBkTicketDelivery] = useState<string>('all');
   const [bkPage, setBkPage] = useState(1);
 
   const [fltSearch, setFltSearch] = useState('');
@@ -210,6 +243,16 @@ export function AdminDashboard() {
   });
 
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [deliveringBooking, setDeliveringBooking] = useState<Booking | null>(null);
+  const [deliveryForm, setDeliveryForm] = useState({
+    reservationPnr: '',
+    airlinePnr: '',
+    ticketNumber: '',
+    ticketDeliveryStatus: 'delivered' as NonNullable<Booking['ticketDeliveryStatus']>,
+    status: 'confirmed' as BookingStatus,
+    paymentStatus: 'paid' as Booking['paymentStatus'],
+    notes: '',
+  });
   const [ticketBooking, setTicketBooking] = useState<Booking | null>(null);
   const [inspectingInquiry, setInspectingInquiry] = useState<Inquiry | null>(null);
   const [inquiryNotesDraft, setInquiryNotesDraft] = useState('');
@@ -308,19 +351,32 @@ export function AdminDashboard() {
     });
   }, [settings]);
 
+  useEffect(() => {
+    void ensureGlobalAirportsLoaded();
+    return subscribeGlobalAirports(() => {
+      setAirportCount(getGlobalAirportsCount());
+    });
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [bks, flts, pkgs, promos, visas, inqs, revs, usrs, logs] = await Promise.all([
-        fetchAllBookingsAdmin().catch(() => []),
-        fetchAllManualFlightsAdmin().catch(() => []),
-        fetchAllPackagesAdmin().catch(() => []),
-        fetchAllPromotionsAdmin().catch(() => []),
-        fetchAllVisaCountriesAdmin().catch(() => []),
-        fetchAllInquiriesAdmin().catch(() => []),
-        fetchAllReviewsAdmin().catch(() => []),
-        fetchAllUsersAdmin().catch(() => []),
+      let firstErr: unknown = null;
+      const trackErr = (err: unknown) => {
+        if (!firstErr) firstErr = err;
+        return [];
+      };
+      const [bks, flts, pkgs, promos, visas, inqs, revs, usrs, invites, logs] = await Promise.all([
+        fetchAllBookingsAdmin().catch(trackErr),
+        fetchAllManualFlightsAdmin().catch(trackErr),
+        fetchAllPackagesAdmin().catch(trackErr),
+        fetchAllPromotionsAdmin().catch(trackErr),
+        fetchAllVisaCountriesAdmin().catch(trackErr),
+        fetchAllInquiriesAdmin().catch(trackErr),
+        fetchAllReviewsAdmin().catch(trackErr),
+        fetchAllUsersAdmin().catch(trackErr),
+        isAdmin ? fetchStaffInvitesAdmin().catch(() => []) : Promise.resolve([]),
         isAdmin ? fetchAuditLogsAdmin().catch(() => []) : Promise.resolve([]),
       ]);
       setBookings(bks);
@@ -331,22 +387,26 @@ export function AdminDashboard() {
       setInquiries(inqs);
       setReviews(revs);
       setUsers(usrs);
+      setStaffInvites(invites);
       setAuditLogs(logs);
       const pts: Record<string, number> = {};
       for (const u of usrs) {
         pts[u.uid] = u.loyaltyPoints ?? 120;
       }
       setPointsDrafts(pts);
+      if (firstErr) {
+        setError(formatUserFacingError(firstErr, 'Some admin records could not be loaded.'));
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load MTI admin console data.');
+      setError(formatUserFacingError(err, 'Failed to load MTI admin console data.'));
     } finally {
       setLoading(false);
     }
   }, [isAdmin]);
 
   useEffect(() => {
-    if (isStaffOrAdmin) void loadAll();
-  }, [isStaffOrAdmin, loadAll]);
+    if (isAdmin) void loadAll();
+  }, [isAdmin, loadAll]);
 
   const metrics = useMemo(
     () => computeAdminMetrics(bookings, users, packages),
@@ -364,17 +424,22 @@ export function AdminDashboard() {
           b.customerEmail,
           b.customerPhone ?? '',
           b.title,
+          b.subtitle ?? '',
           b.destination,
           b.externalRef ?? '',
+          b.reservationPnr ?? '',
+          b.airlinePnr ?? '',
+          b.ticketNumber ?? '',
         ],
         filterFn: (b) =>
           (bkStatus === 'all' || b.status === bkStatus) &&
           (bkType === 'all' || b.bookingType === bkType) &&
-          (bkPayStatus === 'all' || b.paymentStatus === bkPayStatus),
+          (bkPayStatus === 'all' || b.paymentStatus === bkPayStatus) &&
+          (bkTicketDelivery === 'all' || (b.ticketDeliveryStatus ?? 'pending') === bkTicketDelivery),
         page: bkPage,
         pageSize: 8,
       }),
-    [bookings, bkSearch, bkStatus, bkType, bkPayStatus, bkPage],
+    [bookings, bkSearch, bkStatus, bkType, bkPayStatus, bkTicketDelivery, bkPage],
   );
 
   const pagedPackages = useMemo(
@@ -497,13 +562,13 @@ export function AdminDashboard() {
     [users, usrSearch, usrRoleFilter, usrStatusFilter, usrPage],
   );
 
-  if (!isStaffOrAdmin) {
+  if (!isAdmin) {
     return (
       <div className="max-w-xl mx-auto my-16 rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-sm">
         <ShieldCheck className="h-12 w-12 text-rose-500 mx-auto" />
-        <h2 className="text-xl font-extrabold text-[#00026E] mt-3">Admin Access Required</h2>
+        <h2 className="text-xl font-extrabold text-[#00026E] mt-3">Administrator Access Required</h2>
         <p className="text-xs text-slate-500 mt-1">
-          Sign in with an authorized Maliha Travels International (MTI) admin or operations staff account to manage platform controls.
+          Sign in with an authorized Maliha Travels International (MTI) Super Administrator account to manage team accounts, pricing, and system settings.
         </p>
       </div>
     );
@@ -516,7 +581,7 @@ export function AdminDashboard() {
       const data = await res.json();
       setApiReport(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to probe live travel engines.');
+      setError(formatUserFacingError(err, 'Unable to probe live travel engines.'));
     } finally {
       setProbingApis(false);
     }
@@ -531,7 +596,7 @@ export function AdminDashboard() {
       await Promise.all([loadAll(), refreshSettings(), refreshCatalog()]);
       setNotice('Seeded Maliha Travels International (MTI) tours, Hot Deals, Special Offers, Visa Directory, and Global Settings.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Seed failed.');
+      setError(formatUserFacingError(err, 'Seed failed.'));
     } finally {
       setSaving(false);
     }
@@ -554,6 +619,11 @@ export function AdminDashboard() {
       'Status',
       'PaymentStatus',
       'PaymentMethod',
+      'ReservationPNR',
+      'AirlinePNR',
+      'TicketNumber',
+      'TicketDeliveryStatus',
+      'TicketDeliveredAt',
       'ExternalPNR',
     ];
     const escapeCsv = (val: unknown) => {
@@ -577,6 +647,11 @@ export function AdminDashboard() {
         b.status,
         b.paymentStatus,
         b.paymentMethod ?? '',
+        b.reservationPnr ?? '',
+        b.airlinePnr ?? '',
+        b.ticketNumber ?? '',
+        b.ticketDeliveryStatus ?? 'pending',
+        b.ticketDeliveredAt ?? '',
         b.externalRef ?? '',
       ]
         .map(escapeCsv)
@@ -595,6 +670,61 @@ export function AdminDashboard() {
     setNotice(`Exported ${bookings.length} booking records to CSV.`);
   };
 
+  const openDeliveryModal = (b: Booking) => {
+    setDeliveringBooking(b);
+    setDeliveryForm({
+      reservationPnr: b.reservationPnr || '',
+      airlinePnr: b.airlinePnr || '',
+      ticketNumber: b.ticketNumber || '',
+      ticketDeliveryStatus:
+        b.ticketDeliveryStatus === 'issued' || b.ticketDeliveryStatus === 'delivered'
+          ? b.ticketDeliveryStatus
+          : 'delivered',
+      status: b.status === 'pending' ? 'confirmed' : b.status,
+      paymentStatus: b.paymentStatus,
+      notes: b.notes || '',
+    });
+  };
+
+  const handleDeliverTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deliveringBooking) return;
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      const resPnr = deliveryForm.reservationPnr.trim().toUpperCase();
+      const airPnr = deliveryForm.airlinePnr.trim().toUpperCase();
+      const tktNum = deliveryForm.ticketNumber.trim();
+      const deliveredAt =
+        deliveryForm.ticketDeliveryStatus === 'delivered' || deliveryForm.ticketDeliveryStatus === 'issued'
+          ? deliveringBooking.ticketDeliveredAt || new Date().toISOString()
+          : '';
+      const combinedRef = [resPnr, airPnr].filter(Boolean).join(' / ') || deliveringBooking.externalRef || '';
+      await updateBookingAdmin(deliveringBooking.id, {
+        reservationPnr: resPnr,
+        airlinePnr: airPnr,
+        ticketNumber: tktNum,
+        ticketDeliveryStatus: deliveryForm.ticketDeliveryStatus,
+        ticketDeliveredAt: deliveredAt,
+        externalRef: combinedRef,
+        status: deliveryForm.status,
+        paymentStatus: deliveryForm.paymentStatus,
+        notes: deliveryForm.notes,
+      });
+      const bkRef = deliveringBooking.bookingRef;
+      setDeliveringBooking(null);
+      await loadAll();
+      setNotice(
+        `Ticket & PNR credentials saved (${[resPnr && `Res PNR: ${resPnr}`, airPnr && `Airline PNR: ${airPnr}`, tktNum && `Ticket: ${tktNum}`].filter(Boolean).join(' · ')}) and delivered for ${bkRef}.`,
+      );
+    } catch (err) {
+      setError(formatUserFacingError(err, 'Failed to deliver ticket credentials.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveBookingEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingBooking) return;
@@ -602,6 +732,14 @@ export function AdminDashboard() {
     setNotice('');
     setSaving(true);
     try {
+      const resPnr = (editingBooking.reservationPnr ?? '').trim().toUpperCase();
+      const airPnr = (editingBooking.airlinePnr ?? '').trim().toUpperCase();
+      const tktNum = (editingBooking.ticketNumber ?? '').trim();
+      const deliverySts = editingBooking.ticketDeliveryStatus ?? 'pending';
+      const deliveredAt =
+        deliverySts === 'delivered' || deliverySts === 'issued'
+          ? editingBooking.ticketDeliveredAt || new Date().toISOString()
+          : editingBooking.ticketDeliveredAt ?? '';
       await updateBookingAdmin(editingBooking.id, {
         customerName: editingBooking.customerName,
         customerEmail: editingBooking.customerEmail,
@@ -620,7 +758,12 @@ export function AdminDashboard() {
         discountAmount: Number(editingBooking.discountAmount ?? 0),
         totalAmount: Number(editingBooking.totalAmount) || 0,
         provider: editingBooking.provider,
-        externalRef: editingBooking.externalRef ?? '',
+        externalRef: editingBooking.externalRef || [resPnr, airPnr].filter(Boolean).join(' / '),
+        reservationPnr: resPnr,
+        airlinePnr: airPnr,
+        ticketNumber: tktNum,
+        ticketDeliveryStatus: deliverySts,
+        ticketDeliveredAt: deliveredAt,
         promoCode: editingBooking.promoCode ?? '',
         paymentMethod: editingBooking.paymentMethod ?? '',
         addonsSummary: editingBooking.addonsSummary ?? '',
@@ -632,7 +775,7 @@ export function AdminDashboard() {
       await loadAll();
       setNotice(`Updated booking ${editingBooking.bookingRef}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update booking.');
+      setError(formatUserFacingError(err, 'Failed to update booking.'));
     } finally {
       setSaving(false);
     }
@@ -676,7 +819,7 @@ export function AdminDashboard() {
       await Promise.all([loadAll(), refreshCatalog()]);
       setNotice('Tour/package saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save package.');
+      setError(formatUserFacingError(err, 'Failed to save package.'));
     } finally {
       setSaving(false);
     }
@@ -731,7 +874,7 @@ export function AdminDashboard() {
       await Promise.all([loadAll(), refreshCatalog()]);
       setNotice(`Manual ${flightForm.flightScope} flight ${payload.flightNumber} saved.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save manual flight.');
+      setError(formatUserFacingError(err, 'Failed to save manual flight.'));
     } finally {
       setSaving(false);
     }
@@ -769,7 +912,7 @@ export function AdminDashboard() {
       await Promise.all([loadAll(), refreshCatalog()]);
       setNotice('Promotion saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save promotion.');
+      setError(formatUserFacingError(err, 'Failed to save promotion.'));
     } finally {
       setSaving(false);
     }
@@ -797,7 +940,7 @@ export function AdminDashboard() {
       await Promise.all([loadAll(), refreshCatalog()]);
       setNotice('Visa country record updated.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save visa country.');
+      setError(formatUserFacingError(err, 'Failed to save visa country.'));
     } finally {
       setSaving(false);
     }
@@ -818,7 +961,7 @@ export function AdminDashboard() {
       await loadAll();
       setNotice('Lead response & status saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update lead.');
+      setError(formatUserFacingError(err, 'Failed to update lead.'));
     } finally {
       setSaving(false);
     }
@@ -840,7 +983,7 @@ export function AdminDashboard() {
       await loadAll();
       setNotice('Global brand, storefront CMS, service toggles & pricing saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save settings.');
+      setError(formatUserFacingError(err, 'Failed to save settings.'));
     } finally {
       setSaving(false);
     }
@@ -898,9 +1041,10 @@ export function AdminDashboard() {
               type="button"
               disabled={saving}
               onClick={handleSeedStarter}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FCCD03] hover:bg-[#eab308] px-3.5 py-2 text-xs font-extrabold text-[#00026E] cursor-pointer disabled:opacity-60"
+              className="mti-cta-sheen inline-flex items-center gap-1.5 rounded-lg bg-[#FCCD03] hover:bg-[#eab308] px-3.5 py-2 text-xs font-extrabold text-[#00026E] cursor-pointer disabled:opacity-60"
             >
-              <Database className="h-3.5 w-3.5" /> Seed Starter Catalog
+              {saving ? <InlineSpinner size="xs" tone="navy" /> : <Database className="h-3.5 w-3.5" />}
+              <span>{saving ? 'Working...' : 'Seed Starter Catalog'}</span>
             </button>
             <button
               type="button"
@@ -914,7 +1058,8 @@ export function AdminDashboard() {
               onClick={() => void loadAll()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+              {loading ? <InlineSpinner size="xs" tone="gold" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              <span>{loading ? 'Syncing...' : 'Refresh'}</span>
             </button>
           </div>
         </div>
@@ -959,6 +1104,16 @@ export function AdminDashboard() {
           </div>
         )}
 
+        {loading && bookings.length === 0 && manualFlights.length === 0 && (
+          <AviationLoader
+            mode="admin"
+            title="Loading MTI Operations & Live Inventory Command Center..."
+            subtitle="Syncing flight schedules, PNR delivery queues, tours, promotions, and audit logs."
+            compact
+            showSkeletons={false}
+          />
+        )}
+
         {/* TAB 1: OVERVIEW */}
         {tab === 'overview' && (
           <div className="space-y-5">
@@ -966,7 +1121,7 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setTab('bookings')}
-                className="text-left rounded-xl bg-white border border-slate-200 hover:border-[#00026E]/40 p-5 transition-colors cursor-pointer"
+                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Gross Bookings</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(metrics.totalRevenue)}</p>
@@ -978,7 +1133,7 @@ export function AdminDashboard() {
                   setBkStatus('pending');
                   setTab('bookings');
                 }}
-                className="text-left rounded-xl bg-white border border-slate-200 hover:border-[#00026E]/40 p-5 transition-colors cursor-pointer"
+                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Confirmed &amp; Pending</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(metrics.paidRevenue)}</p>
@@ -990,7 +1145,7 @@ export function AdminDashboard() {
                   setInqStatus('new');
                   setTab('inquiries');
                 }}
-                className="text-left rounded-xl bg-white border border-slate-200 hover:border-[#00026E]/40 p-5 transition-colors cursor-pointer"
+                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Platform Markup &amp; Leads</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(metrics.markupRevenue)}</p>
@@ -999,7 +1154,7 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setTab('settings')}
-                className="text-left rounded-xl bg-white border border-slate-200 hover:border-[#00026E]/40 p-5 transition-colors cursor-pointer"
+                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Storefront &amp; Users</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{metrics.activeUsersCount} Users</p>
@@ -1043,9 +1198,10 @@ export function AdminDashboard() {
                     type="button"
                     disabled={probingApis}
                     onClick={runApiProbe}
-                    className="rounded-lg bg-[#00026E] px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-60"
                   >
-                    {probingApis ? 'Testing...' : 'Test Live APIs'}
+                    {probingApis && <InlineSpinner size="xs" tone="gold" />}
+                    <span>{probingApis ? 'Probing APIs...' : 'Test Live APIs'}</span>
                   </button>
                 </div>
                 <div className="space-y-2.5 text-xs">
@@ -1097,7 +1253,7 @@ export function AdminDashboard() {
                     value={bkSearch}
                     onChange={(e) => { setBkSearch(e.target.value); setBkPage(1); }}
                     placeholder="Search INVWE ref, PNR, traveler..."
-                    className="rounded-lg border border-slate-200 pl-9 pr-3 py-1.5 text-xs"
+                    className="mti-search-box rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-1.5 text-xs"
                   />
                 </div>
                 <select
@@ -1134,6 +1290,16 @@ export function AdminDashboard() {
                   <option value="paid">Paid</option>
                   <option value="refunded">Refunded</option>
                 </select>
+                <select
+                  value={bkTicketDelivery}
+                  onChange={(e) => { setBkTicketDelivery(e.target.value); setBkPage(1); }}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
+                >
+                  <option value="all">All Ticket Delivery</option>
+                  <option value="pending">Pending Delivery</option>
+                  <option value="issued">PNR Issued</option>
+                  <option value="delivered">Ticket Delivered</option>
+                </select>
               </div>
               <button
                 type="button"
@@ -1149,6 +1315,16 @@ export function AdminDashboard() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setError('');
+                  const check = validateBookingInput({
+                    customerName: newBk.customerName,
+                    customerEmail: newBk.customerEmail,
+                    checkInDate: newBk.checkInDate,
+                    travelersCount: Number(newBk.travelersCount),
+                  });
+                  if (!check.valid) {
+                    setError(check.errors.join(' '));
+                    return;
+                  }
                   setSaving(true);
                   try {
                     await createBookingDoc({
@@ -1190,7 +1366,7 @@ export function AdminDashboard() {
                     await loadAll();
                     setNotice('Manual booking created.');
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Failed to create booking.');
+                    setError(formatUserFacingError(err, 'Failed to create booking.'));
                   } finally {
                     setSaving(false);
                   }
@@ -1212,7 +1388,10 @@ export function AdminDashboard() {
                 <input placeholder="Internal Notes" value={newBk.notes} onChange={(e) => setNewBk({ ...newBk, notes: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <div className="sm:col-span-4 flex justify-end gap-2">
                   <button type="button" onClick={() => setShowNewBooking(false)} className="rounded border border-slate-300 px-3 py-1.5 cursor-pointer bg-white">Cancel</button>
-                  <button type="submit" disabled={saving} className="rounded bg-[#00026E] text-white font-bold px-4 py-1.5 cursor-pointer">Save Booking</button>
+                  <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded bg-[#00026E] text-white font-bold px-4 py-1.5 cursor-pointer disabled:opacity-60">
+                    {saving && <InlineSpinner size="xs" tone="gold" />}
+                    <span>{saving ? 'Saving...' : 'Save Booking'}</span>
+                  </button>
                 </div>
               </form>
             )}
@@ -1221,37 +1400,73 @@ export function AdminDashboard() {
               <table className="w-full text-xs text-left">
                 <thead className="bg-[#F5F7FA] text-slate-500">
                   <tr>
-                    <th className="p-2.5">Ref / PNR</th>
+                    <th className="p-2.5">Ref / PNR &amp; E-Ticket</th>
                     <th className="p-2.5">Traveler</th>
-                    <th className="p-2.5">Service &amp; Route</th>
+                    <th className="p-2.5">Service, Route &amp; Details</th>
                     <th className="p-2.5">Amount</th>
                     <th className="p-2.5">Status</th>
                     <th className="p-2.5">Payment</th>
-                    <th className="p-2.5 text-right">Actions</th>
+                    <th className="p-2.5 text-right">Actions &amp; Delivery</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {pagedBookings.items.map((b) => (
+                  {pagedBookings.items.map((b) => {
+                    const deliveryState = b.ticketDeliveryStatus ?? 'pending';
+                    return (
                     <tr key={b.id}>
-                      <td className="p-2.5">
+                      <td className="p-2.5 align-top">
                         <span className="font-mono font-bold text-[#00026E] block">{b.bookingRef}</span>
-                        {b.externalRef && <span className="text-[10px] font-mono text-emerald-700">PNR: {b.externalRef}</span>}
+                        {b.reservationPnr && (
+                          <span className="block text-[10px] font-mono font-bold text-indigo-700 mt-0.5">
+                            Res PNR: {b.reservationPnr}
+                          </span>
+                        )}
+                        {b.airlinePnr && (
+                          <span className="block text-[10px] font-mono font-bold text-blue-700">
+                            Air PNR: {b.airlinePnr}
+                          </span>
+                        )}
+                        {b.ticketNumber && (
+                          <span className="block text-[10px] font-mono font-bold text-emerald-700">
+                            TKT: {b.ticketNumber}
+                          </span>
+                        )}
+                        {!b.reservationPnr && !b.airlinePnr && b.externalRef && (
+                          <span className="block text-[10px] font-mono text-emerald-700">PNR: {b.externalRef}</span>
+                        )}
+                        <span
+                          className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
+                            deliveryState === 'delivered'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : deliveryState === 'issued'
+                                ? 'bg-blue-100 text-blue-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {deliveryState === 'delivered' ? 'Ticket Delivered' : deliveryState === 'issued' ? 'PNR Issued' : 'Ticket Pending'}
+                        </span>
                       </td>
-                      <td className="p-2.5">
+                      <td className="p-2.5 align-top">
                         <p className="font-bold text-slate-900">{b.customerName}</p>
                         <p className="text-[11px] text-slate-500">{b.customerEmail}</p>
+                        {b.customerPhone && <p className="text-[10px] text-slate-400">{b.customerPhone}</p>}
                       </td>
-                      <td className="p-2.5">
-                        <p className="font-semibold">{b.title}</p>
-                        <p className="text-[11px] text-slate-500 uppercase">
-                          {b.bookingType} · {b.origin ? `${b.origin} → ` : ''}{b.destination} · {b.paymentMethod || b.provider}
+                      <td className="p-2.5 align-top max-w-xs">
+                        <p className="font-semibold text-[#00026E]">{b.title}</p>
+                        {b.subtitle && <p className="text-[11px] text-slate-600 mt-0.5">{b.subtitle}</p>}
+                        <p className="text-[10px] text-slate-500 uppercase mt-0.5">
+                          {b.bookingType} · {b.origin ? `${b.origin} → ` : ''}{b.destination} · {b.checkInDate}{b.checkOutDate ? ` → ${b.checkOutDate}` : ''} · {b.travelersCount} Pax
                         </p>
                       </td>
-                      <td className="p-2.5 font-extrabold tabular-nums">{formatPrice(b.totalAmount, b.currency)}</td>
-                      <td className="p-2.5">
+                      <td className="p-2.5 font-extrabold tabular-nums align-top">{formatPrice(b.totalAmount, b.currency)}</td>
+                      <td className="p-2.5 align-top">
                         <select
                           value={b.status}
-                          onChange={(e) => void updateBookingAdmin(b.id, { status: e.target.value as BookingStatus }).then(loadAll)}
+                          onChange={(e) =>
+                            void updateBookingAdmin(b.id, { status: e.target.value as BookingStatus })
+                              .then(loadAll)
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update booking status.')))
+                          }
                           className="rounded border border-slate-200 px-2 py-1 font-bold"
                         >
                           <option value="pending">pending</option>
@@ -1261,10 +1476,14 @@ export function AdminDashboard() {
                           <option value="cancelled">cancelled</option>
                         </select>
                       </td>
-                      <td className="p-2.5">
+                      <td className="p-2.5 align-top">
                         <select
                           value={b.paymentStatus}
-                          onChange={(e) => void updateBookingAdmin(b.id, { paymentStatus: e.target.value as Booking['paymentStatus'] }).then(loadAll)}
+                          onChange={(e) =>
+                            void updateBookingAdmin(b.id, { paymentStatus: e.target.value as Booking['paymentStatus'] })
+                              .then(loadAll)
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update payment status.')))
+                          }
                           className="rounded border border-slate-200 px-2 py-1 font-bold"
                         >
                           <option value="unpaid">unpaid</option>
@@ -1272,11 +1491,23 @@ export function AdminDashboard() {
                           <option value="refunded">refunded</option>
                         </select>
                       </td>
-                      <td className="p-2.5 text-right space-x-2 whitespace-nowrap">
+                      <td className="p-2.5 text-right space-x-2 whitespace-nowrap align-top">
+                        <button
+                          type="button"
+                          onClick={() => openDeliveryModal(b)}
+                          className="rounded-md bg-[#00026E] hover:bg-[#0B1D8F] text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                          title="Enter Reservation PNR, Airline PNR & Ticket Number and Deliver"
+                        >
+                          <Send className="h-3 w-3" /> {b.ticketNumber || b.reservationPnr ? 'Update PNR' : 'Deliver Ticket'}
+                        </button>
                         {b.paymentStatus === 'unpaid' && (
                           <button
                             type="button"
-                            onClick={() => void updateBookingAdmin(b.id, { status: 'confirmed', paymentStatus: 'paid' }).then(loadAll)}
+                            onClick={() =>
+                              void updateBookingAdmin(b.id, { status: 'confirmed', paymentStatus: 'paid' })
+                                .then(loadAll)
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to approve booking.')))
+                            }
                             className="text-emerald-700 font-bold hover:underline cursor-pointer"
                           >
                             Approve
@@ -1298,10 +1529,44 @@ export function AdminDashboard() {
                         >
                           <Printer className="h-3.5 w-3.5" /> Ticket
                         </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadETicketPdf(b, settings, {
+                              withPrice: true,
+                              forceShowUnmasked: true,
+                              displayCurrency: currency,
+                              exchangeRateBdt: settings.exchangeRateBdt || 120,
+                            })
+                          }
+                          className="rounded bg-[#FCCD03]/30 hover:bg-[#FCCD03]/55 px-2 py-0.5 text-[10px] font-bold text-[#00026E] cursor-pointer"
+                          title="Download PDF With Price"
+                        >
+                          PDF Price
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void downloadETicketPdf(b, settings, {
+                              withPrice: false,
+                              forceShowUnmasked: true,
+                              displayCurrency: currency,
+                              exchangeRateBdt: settings.exchangeRateBdt || 120,
+                            })
+                          }
+                          className="rounded border border-slate-200 hover:bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-600 cursor-pointer"
+                          title="Download PDF Without Price"
+                        >
+                          PDF No-Price
+                        </button>
                         {isAdmin && (
                           <button
                             type="button"
-                            onClick={() => void deleteBookingAdmin(b.id).then(loadAll)}
+                            onClick={() =>
+                              void deleteBookingAdmin(b.id)
+                                .then(loadAll)
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to delete booking.')))
+                            }
                             className="text-rose-600 cursor-pointer"
                             aria-label="Delete booking"
                           >
@@ -1310,7 +1575,8 @@ export function AdminDashboard() {
                         )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1328,6 +1594,29 @@ export function AdminDashboard() {
         {/* TAB 2B: MANUAL FLIGHT INVENTORY (DOMESTIC & INTERNATIONAL, FILTER BY AIRLINE) */}
         {tab === 'flights' && (
           <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+            <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="font-extrabold text-[#00026E]">
+                  Multi-City Search: {settings.enableMultiCityFlights !== false ? `Enabled (Max ${settings.multiCityMaxLegs ?? 4} Legs)` : 'Disabled'}
+                </span>
+                <span className="text-slate-300">|</span>
+                <span className="font-bold text-slate-700">
+                  GDS RBD Matrix: {settings.enableGdsClassMatrix !== false ? `Active (${settings.gdsDefaultSortOrder === 'cabin_order' ? 'Cabin Order' : 'Lowest Fare First'})` : 'Hidden'}
+                </span>
+                <span className="text-slate-300">|</span>
+                <span className="text-slate-600">
+                  Active Schedules: <strong>{manualFlights.filter((f) => f.active).length}</strong> / {manualFlights.length}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="rounded-lg bg-white border border-slate-200 hover:border-[#00026E] px-3 py-1.5 text-[11px] font-bold text-[#00026E] cursor-pointer"
+              >
+                Configure Multi-City &amp; GDS Settings →
+              </button>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex rounded-lg bg-[#F5F7FA] p-1 border border-slate-200">
@@ -1392,7 +1681,7 @@ export function AdminDashboard() {
                     setFltPage(1);
                   }}
                   placeholder="Search flight #, route, city..."
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                  className="mti-search-box rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
                 />
               </div>
 
@@ -1403,7 +1692,7 @@ export function AdminDashboard() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-[#00026E] cursor-pointer"
                 >
                   <Globe className="h-3.5 w-3.5" />
-                  IATA Directory ({IATA_AIRLINES.length} Airlines · {IATA_AIRPORTS.length} Airports)
+                  IATA Directory ({IATA_AIRLINES.length} Airlines · {airportCount.toLocaleString()} Airports)
                   {showIataExplorer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                 </button>
                 <button
@@ -1443,7 +1732,7 @@ export function AdminDashboard() {
             </div>
 
             {showIataExplorer && (
-              <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 space-y-3">
+              <div className="mti-dropdown-enter rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-xs font-extrabold text-[#00026E]">
@@ -1454,31 +1743,31 @@ export function AdminDashboard() {
                     </p>
                   </div>
                   <div className="relative w-full sm:w-72">
-                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 z-10" />
                     <input
                       type="text"
                       value={iataExplorerQuery}
                       onChange={(e) => setIataExplorerQuery(e.target.value)}
                       placeholder="Filter airline code (EK), city, country..."
-                      className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs"
+                      className="mti-search-box w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="rounded-lg bg-white border border-slate-200 p-3">
                     <p className="text-[11px] font-extrabold text-[#00026E] uppercase mb-2">
-                      IATA Airlines ({searchIataAirlines(iataExplorerQuery, 150).length})
+                      IATA Airlines ({searchIataAirlines(iataExplorerQuery, 1000).length})
                     </p>
                     <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      {searchIataAirlines(iataExplorerQuery, 40).map((al) => (
-                        <div key={al.code} className="py-1.5 flex items-center justify-between gap-2">
+                      {searchIataAirlines(iataExplorerQuery, 150).map((al) => (
+                        <div key={`${al.code}-${al.icao}-${al.name}`} className="py-1.5 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <AirlineLogo code={al.code} name={al.name} size="sm" />
                             <div className="min-w-0">
                               <p className="font-bold text-slate-800 truncate">{al.name}</p>
                               <p className="text-[10px] text-slate-500 flex items-center gap-1">
                                 <CountryFlag countryCode={al.countryCode} countryName={al.country} size="sm" />
-                                <span>{al.country} · ICAO {al.icao}</span>
+                                <span>{al.country} · ICAO {al.icao}{al.prefix3 ? ` · #${al.prefix3}` : ''}</span>
                               </p>
                             </div>
                           </div>
@@ -1504,10 +1793,10 @@ export function AdminDashboard() {
 
                   <div className="rounded-lg bg-white border border-slate-200 p-3">
                     <p className="text-[11px] font-extrabold text-[#00026E] uppercase mb-2">
-                      IATA Airports ({searchIataAirportsAndAirlines(iataExplorerQuery, 150).airports.length})
+                      IATA Airports ({searchIataAirportsAndAirlines(iataExplorerQuery, 1000).airports.length})
                     </p>
                     <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      {searchIataAirportsAndAirlines(iataExplorerQuery, 40).airports.map((ap) => (
+                      {searchIataAirportsAndAirlines(iataExplorerQuery, 150).airports.map((ap) => (
                         <div key={ap.code} className="py-1.5 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <CountryFlag countryCode={ap.countryCode} countryName={ap.country} size="md" />
@@ -1600,7 +1889,7 @@ export function AdminDashboard() {
                     placeholder="Search origin airport, city, country or airline..."
                     onChange={(code, ap) =>
                       setFlightForm((prev) => {
-                        const destAp = IATA_AIRPORTS.find((a) => a.code === prev.destination);
+                        const destAp = findAirportByCode(prev.destination);
                         const bothBd = ap?.countryCode === 'BD' && destAp?.countryCode === 'BD';
                         return {
                           ...prev,
@@ -1622,7 +1911,7 @@ export function AdminDashboard() {
                     placeholder="Search destination airport, city, country or airline..."
                     onChange={(code, ap) =>
                       setFlightForm((prev) => {
-                        const origAp = IATA_AIRPORTS.find((a) => a.code === prev.origin);
+                        const origAp = findAirportByCode(prev.origin);
                         const bothBd = origAp?.countryCode === 'BD' && ap?.countryCode === 'BD';
                         return {
                           ...prev,
@@ -1690,7 +1979,49 @@ export function AdminDashboard() {
                   </div>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setShowFlightForm(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5 cursor-pointer">Cancel</button>
-                    <button type="submit" disabled={saving} className="rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer">Save Manual Flight</button>
+                    <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer disabled:opacity-60">
+                      {saving && <InlineSpinner size="xs" tone="gold" />}
+                      <span>{saving ? 'Saving...' : 'Save Manual Flight'}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="sm:col-span-4 rounded-xl bg-white border border-slate-200 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#00026E]">
+                      Live GDS Booking-Class (RBD) &amp; Multi-City Fare Preview
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Automatically generated for One-Way, Round-Trip &amp; Multi-City search results
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                    {buildGdsClassesForFlight({
+                      aircraft: flightForm.aircraft || 'Boeing 737-800',
+                      airlineCode: (flightForm.airlineCode || 'BS').toUpperCase(),
+                      searchedCabin: flightForm.cabinClass || 'ECO',
+                      searchedPrice: Math.max(5, Number(flightForm.basePrice) || 45),
+                      searchedSeats: Math.max(1, Number(flightForm.availableSeats) || 36),
+                      isDomestic: flightForm.flightScope === 'domestic',
+                      isRoundWay: false,
+                      refundable: flightForm.refundable,
+                      baggage: {
+                        carryOn: '7kg Cabin',
+                        checked: flightForm.baggageAllowance || '20kg Checked',
+                      },
+                    })
+                      .slice(0, 6)
+                      .map((gds) => (
+                        <div key={gds.rbd} className="rounded-lg bg-[#F5F7FA] border border-slate-200 px-2.5 py-1.5 tabular-nums">
+                          <div className="flex items-center justify-between font-mono text-[11px] font-extrabold text-[#00026E]">
+                            <span>{gds.rbd}{gds.seatsAvailable}</span>
+                            <span className="text-[9px] text-slate-500">{gds.cabinCode}</span>
+                          </div>
+                          <div className="text-[11px] font-bold text-emerald-700 mt-0.5">
+                            {formatPrice(gds.totalPrice, 'USD')}
+                          </div>
+                          <div className="text-[9px] font-mono text-slate-400 truncate">{gds.fareBasis}</div>
+                        </div>
+                      ))}
                   </div>
                 </div>
               </form>
@@ -1760,7 +2091,11 @@ export function AdminDashboard() {
                         <td className="p-2.5">
                           <button
                             type="button"
-                            onClick={() => void updateManualFlightDoc(f.id, { active: !f.active }).then(() => Promise.all([loadAll(), refreshCatalog()]))}
+                            onClick={() =>
+                              void updateManualFlightDoc(f.id, { active: !f.active })
+                                .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to toggle flight status.')))
+                            }
                             className={`px-2 py-0.5 rounded font-bold cursor-pointer ${f.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}
                           >
                             {f.active ? 'Active' : 'Paused'}
@@ -1803,7 +2138,11 @@ export function AdminDashboard() {
                           {isAdmin && (
                             <button
                               type="button"
-                              onClick={() => void deleteManualFlightDoc(f.id).then(() => Promise.all([loadAll(), refreshCatalog()]))}
+                              onClick={() =>
+                                void deleteManualFlightDoc(f.id)
+                                  .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                                  .catch((err) => setError(formatUserFacingError(err, 'Failed to delete manual flight.')))
+                              }
                               className="text-rose-600 cursor-pointer"
                               aria-label="Delete manual flight"
                             >
@@ -1838,7 +2177,7 @@ export function AdminDashboard() {
                   value={pkgSearch}
                   onChange={(e) => { setPkgSearch(e.target.value); setPkgPage(1); }}
                   placeholder="Search tours & packages..."
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+                  className="mti-search-box rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
                 />
                 <select
                   value={pkgCategory}
@@ -1939,7 +2278,10 @@ export function AdminDashboard() {
                   </div>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setShowPkgForm(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5 cursor-pointer">Cancel</button>
-                    <button type="submit" disabled={saving} className="rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer">Save Tour</button>
+                    <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer disabled:opacity-60">
+                      {saving && <InlineSpinner size="xs" tone="gold" />}
+                      <span>{saving ? 'Saving...' : 'Save Tour'}</span>
+                    </button>
                   </div>
                 </div>
               </form>
@@ -1971,7 +2313,11 @@ export function AdminDashboard() {
                       <td className="p-2.5">
                         <button
                           type="button"
-                          onClick={() => void updatePackageDoc(p.id, { featured: !p.featured }).then(() => Promise.all([loadAll(), refreshCatalog()]))}
+                          onClick={() =>
+                            void updatePackageDoc(p.id, { featured: !p.featured })
+                              .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to toggle featured state.')))
+                          }
                           className={`px-2 py-0.5 rounded font-bold cursor-pointer ${p.featured ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'}`}
                         >
                           {p.featured ? 'Featured' : 'Standard'}
@@ -1980,7 +2326,11 @@ export function AdminDashboard() {
                       <td className="p-2.5">
                         <button
                           type="button"
-                          onClick={() => void updatePackageDoc(p.id, { active: !p.active }).then(() => Promise.all([loadAll(), refreshCatalog()]))}
+                          onClick={() =>
+                            void updatePackageDoc(p.id, { active: !p.active })
+                              .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to toggle package visibility.')))
+                          }
                           className={`px-2 py-0.5 rounded font-bold cursor-pointer ${p.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}
                         >
                           {p.active ? 'Active' : 'Hidden'}
@@ -2015,7 +2365,15 @@ export function AdminDashboard() {
                           Edit
                         </button>
                         {isAdmin && (
-                          <button type="button" onClick={() => void deletePackageDoc(p.id).then(() => Promise.all([loadAll(), refreshCatalog()]))} className="text-rose-600 cursor-pointer">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void deletePackageDoc(p.id)
+                                .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to delete package.')))
+                            }
+                            className="text-rose-600 cursor-pointer"
+                          >
                             <Trash2 className="h-3.5 w-3.5 inline" />
                           </button>
                         )}
@@ -2196,7 +2554,10 @@ export function AdminDashboard() {
                 <textarea rows={2} placeholder="Terms & Conditions" value={promoForm.terms} onChange={(e) => setPromoForm({ ...promoForm, terms: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-3" />
                 <div className="sm:col-span-3 flex justify-end gap-2">
                   <button type="button" onClick={() => setShowPromoForm(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5 cursor-pointer">Cancel</button>
-                  <button type="submit" disabled={saving} className="rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer">Save Promo</button>
+                  <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer disabled:opacity-60">
+                    {saving && <InlineSpinner size="xs" tone="gold" />}
+                    <span>{saving ? 'Saving...' : 'Save Promo'}</span>
+                  </button>
                 </div>
               </form>
             )}
@@ -2255,7 +2616,11 @@ export function AdminDashboard() {
                       <td className="p-2.5">
                         <button
                           type="button"
-                          onClick={() => void updatePromotionDoc(p.id, { active: !p.active }).then(() => Promise.all([loadAll(), refreshCatalog()]))}
+                          onClick={() =>
+                            void updatePromotionDoc(p.id, { active: !p.active })
+                              .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to toggle promotion status.')))
+                          }
                           className={`px-2 py-0.5 rounded font-bold cursor-pointer ${p.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}
                         >
                           {p.active ? 'Active' : 'Paused'}
@@ -2290,7 +2655,15 @@ export function AdminDashboard() {
                           Edit
                         </button>
                         {isAdmin && (
-                          <button type="button" onClick={() => void deletePromotionDoc(p.id).then(() => Promise.all([loadAll(), refreshCatalog()]))} className="text-rose-600 cursor-pointer">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void deletePromotionDoc(p.id)
+                                .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to delete promotion.')))
+                            }
+                            className="text-rose-600 cursor-pointer"
+                          >
                             <Trash2 className="h-3.5 w-3.5 inline" />
                           </button>
                         )}
@@ -2370,7 +2743,10 @@ export function AdminDashboard() {
                   </label>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setShowVisaForm(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5 cursor-pointer">Cancel</button>
-                    <button type="submit" disabled={saving} className="rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer">Save Country</button>
+                    <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded bg-[#00026E] px-4 py-1.5 font-bold text-white cursor-pointer disabled:opacity-60">
+                      {saving && <InlineSpinner size="xs" tone="gold" />}
+                      <span>{saving ? 'Saving...' : 'Save Country'}</span>
+                    </button>
                   </div>
                 </div>
               </form>
@@ -2400,7 +2776,11 @@ export function AdminDashboard() {
                       <td className="p-2.5">
                         <button
                           type="button"
-                          onClick={() => void saveVisaCountryDoc({ ...v, active: !v.active }).then(() => Promise.all([loadAll(), refreshCatalog()]))}
+                          onClick={() =>
+                            void saveVisaCountryDoc({ ...v, active: !v.active })
+                              .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to toggle visa country.')))
+                          }
                           className={`px-2 py-0.5 rounded font-bold cursor-pointer ${v.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}
                         >
                           {v.active ? 'Active' : 'Paused'}
@@ -2428,7 +2808,15 @@ export function AdminDashboard() {
                           Edit
                         </button>
                         {isAdmin && (
-                          <button type="button" onClick={() => void deleteVisaCountryDoc(v.id).then(() => Promise.all([loadAll(), refreshCatalog()]))} className="text-rose-600 cursor-pointer">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void deleteVisaCountryDoc(v.id)
+                                .then(() => Promise.all([loadAll(), refreshCatalog()]))
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to delete visa country.')))
+                            }
+                            className="text-rose-600 cursor-pointer"
+                          >
                             <Trash2 className="h-3.5 w-3.5 inline" />
                           </button>
                         )}
@@ -2504,7 +2892,11 @@ export function AdminDashboard() {
                       <td className="p-2.5">
                         <select
                           value={inq.status}
-                          onChange={(e) => void updateInquiryAdmin(inq.id, { status: e.target.value as Inquiry['status'] }).then(loadAll)}
+                          onChange={(e) =>
+                            void updateInquiryAdmin(inq.id, { status: e.target.value as Inquiry['status'] })
+                              .then(loadAll)
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update lead status.')))
+                          }
                           className="rounded border border-slate-200 px-2 py-1 font-bold"
                         >
                           <option value="new">new</option>
@@ -2526,7 +2918,15 @@ export function AdminDashboard() {
                           <Eye className="h-3.5 w-3.5" /> Inspect
                         </button>
                         {isAdmin && (
-                          <button type="button" onClick={() => void deleteInquiryAdmin(inq.id).then(loadAll)} className="text-rose-600 cursor-pointer">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void deleteInquiryAdmin(inq.id)
+                                .then(loadAll)
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to delete lead.')))
+                            }
+                            className="text-rose-600 cursor-pointer"
+                          >
                             <Trash2 className="h-3.5 w-3.5 inline" />
                           </button>
                         )}
@@ -2603,7 +3003,9 @@ export function AdminDashboard() {
                           <button
                             type="button"
                             onClick={() =>
-                              void updateReviewStatusAdmin(r.id, r.status === 'published' ? 'hidden' : 'published').then(loadAll)
+                              void updateReviewStatusAdmin(r.id, r.status === 'published' ? 'hidden' : 'published')
+                                .then(loadAll)
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to moderate review.')))
                             }
                             className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
                               r.status === 'published' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
@@ -2614,7 +3016,15 @@ export function AdminDashboard() {
                         </td>
                         <td className="p-2.5 text-right">
                           {isAdmin && (
-                            <button type="button" onClick={() => void deleteReviewDoc(r.id).then(loadAll)} className="text-rose-600 cursor-pointer">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void deleteReviewDoc(r.id)
+                                  .then(loadAll)
+                                  .catch((err) => setError(formatUserFacingError(err, 'Failed to delete review.')))
+                              }
+                              className="text-rose-600 cursor-pointer"
+                            >
                               <Trash2 className="h-3.5 w-3.5 inline" />
                             </button>
                           )}
@@ -2636,10 +3046,177 @@ export function AdminDashboard() {
           </div>
         )}
 
-        {/* TAB 8: USERS & RBAC */}
+        {/* TAB 8: USERS & RBAC + ADMIN-ONLY STAFF/MANAGER PROVISIONING */}
         {tab === 'users' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-wrap gap-2">
+          <div className="space-y-5">
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#00026E]">
+                    Admin-Only Staff &amp; Manager Account Provisioning
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Create pre-authorized Staff Desk or Operations Manager roles here. Self sign-ups always open as Customer; invited emails automatically unlock their Staff/Manager workspace when signing in with Google or verified email.
+                  </p>
+                </div>
+                <span className="rounded-full bg-[#00026E]/8 px-3 py-1 text-[11px] font-bold text-[#00026E]">
+                  {staffInvites.length} Provisioned Accounts
+                </span>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError('');
+                  setNotice('');
+                  setSaving(true);
+                  try {
+                    const key = await saveStaffInviteAdmin(inviteForm);
+                    setInviteForm({
+                      email: '',
+                      fullName: '',
+                      role: 'staff',
+                      department: '',
+                      active: true,
+                      notes: '',
+                    });
+                    await loadAll();
+                    setNotice(`Provisioned ${inviteForm.role} account invite for ${key}.`);
+                  } catch (err) {
+                    setError(formatUserFacingError(err, 'Failed to create staff/manager invite.'));
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-6 gap-3 text-xs"
+              >
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-600 mb-1">Work Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={inviteForm.email}
+                    onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                    placeholder="desk@malihatravels.com"
+                    className="w-full rounded border border-slate-200 px-3 py-2 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={inviteForm.fullName}
+                    onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })}
+                    placeholder="Ayesha Rahman"
+                    className="w-full rounded border border-slate-200 px-3 py-2 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Assigned Role</label>
+                  <select
+                    value={inviteForm.role}
+                    onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as 'staff' | 'manager' })}
+                    className="w-full rounded border border-slate-200 px-3 py-2 bg-white font-bold text-[#00026E]"
+                  >
+                    <option value="staff">Staff (Ticketing &amp; Support Desk)</option>
+                    <option value="manager">Manager (Operations &amp; Catalog)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Branch / Dept</label>
+                  <input
+                    type="text"
+                    value={inviteForm.department}
+                    onChange={(e) => setInviteForm({ ...inviteForm, department: e.target.value })}
+                    placeholder="Dhaka GDS Desk"
+                    className="w-full rounded border border-slate-200 px-3 py-2 bg-white"
+                  />
+                </div>
+                <div className="flex items-end gap-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="mti-cta-sheen w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#00026E] hover:bg-[#0B1D8F] px-3.5 py-2 font-extrabold text-white cursor-pointer disabled:opacity-60"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Provision
+                  </button>
+                </div>
+              </form>
+
+              {staffInvites.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-[#F5F7FA] text-slate-500">
+                      <tr>
+                        <th className="p-2.5">Invited Email</th>
+                        <th className="p-2.5">Name &amp; Department</th>
+                        <th className="p-2.5">Role</th>
+                        <th className="p-2.5">Status</th>
+                        <th className="p-2.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {staffInvites.map((inv) => (
+                        <tr key={inv.id}>
+                          <td className="p-2.5 font-mono font-bold text-[#00026E]">{inv.email}</td>
+                          <td className="p-2.5">
+                            <p className="font-bold text-slate-900">{inv.fullName}</p>
+                            {inv.department && <p className="text-[11px] text-slate-500">{inv.department}</p>}
+                          </td>
+                          <td className="p-2.5">
+                            <span className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                              inv.role === 'manager' ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-blue-800'
+                            }`}>
+                              {inv.role}
+                            </span>
+                          </td>
+                          <td className="p-2.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void saveStaffInviteAdmin({
+                                  email: inv.email,
+                                  fullName: inv.fullName,
+                                  role: inv.role,
+                                  department: inv.department,
+                                  active: !inv.active,
+                                  notes: inv.notes,
+                                }).then(loadAll)
+                              }
+                              className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
+                                inv.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {inv.active ? 'Active' : 'Paused'}
+                            </button>
+                          </td>
+                          <td className="p-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void deleteStaffInviteAdmin(inv.id)
+                                  .then(() => {
+                                    setNotice(`Revoked invite for ${inv.email}.`);
+                                    return loadAll();
+                                  })
+                                  .catch((err) => setError(formatUserFacingError(err, 'Failed to revoke invite.')))
+                              }
+                              className="text-rose-600 font-bold hover:underline cursor-pointer"
+                            >
+                              Revoke
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap gap-2">
               <input
                 type="text"
                 value={usrSearch}
@@ -2691,7 +3268,9 @@ export function AdminDashboard() {
                           disabled={!isAdmin}
                           value={u.loyaltyTier || 'Bronze'}
                           onChange={(e) =>
-                            void updateUserRoleAndStatusAdmin(u, { loyaltyTier: e.target.value as LoyaltyTier }).then(loadAll)
+                            void updateUserRoleAndStatusAdmin(u, { loyaltyTier: e.target.value as LoyaltyTier })
+                              .then(loadAll)
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update loyalty tier.')))
                           }
                           className="rounded border border-slate-200 px-2 py-1 font-bold"
                         >
@@ -2717,10 +3296,12 @@ export function AdminDashboard() {
                               onClick={() =>
                                 void updateUserRoleAndStatusAdmin(u, {
                                   loyaltyPoints: pointsDrafts[u.uid] ?? u.loyaltyPoints ?? 120,
-                                }).then(() => {
-                                  setNotice(`Updated loyalty points for ${u.displayName}.`);
-                                  return loadAll();
                                 })
+                                  .then(() => {
+                                    setNotice(`Updated loyalty points for ${u.displayName}.`);
+                                    return loadAll();
+                                  })
+                                  .catch((err) => setError(formatUserFacingError(err, 'Failed to save loyalty points.')))
                               }
                               className="rounded bg-[#00026E] px-2 py-1 text-[11px] font-bold text-white cursor-pointer"
                             >
@@ -2734,7 +3315,9 @@ export function AdminDashboard() {
                           disabled={!isAdmin}
                           value={u.role}
                           onChange={(e) =>
-                            void updateUserRoleAndStatusAdmin(u, { role: e.target.value as UserRole }).then(loadAll)
+                            void updateUserRoleAndStatusAdmin(u, { role: e.target.value as UserRole })
+                              .then(loadAll)
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update user role.')))
                           }
                           className="rounded border border-slate-200 px-2 py-1 font-bold"
                         >
@@ -2751,7 +3334,9 @@ export function AdminDashboard() {
                           onClick={() =>
                             void updateUserRoleAndStatusAdmin(u, {
                               accountStatus: u.accountStatus === 'active' ? 'suspended' : 'active',
-                            }).then(loadAll)
+                            })
+                              .then(loadAll)
+                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update account status.')))
                           }
                           className={`px-2.5 py-1 rounded font-bold cursor-pointer ${
                             u.accountStatus === 'active' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
@@ -2772,6 +3357,7 @@ export function AdminDashboard() {
                 <button type="button" disabled={pagedUsers.currentPage <= 1} onClick={() => setUsrPage((p) => p - 1)} className="rounded border px-2.5 py-1 disabled:opacity-40 cursor-pointer">Prev</button>
                 <button type="button" disabled={pagedUsers.currentPage >= pagedUsers.totalPages} onClick={() => setUsrPage((p) => p + 1)} className="rounded border px-2.5 py-1 disabled:opacity-40 cursor-pointer">Next</button>
               </div>
+            </div>
             </div>
           </div>
         )}
@@ -2884,6 +3470,63 @@ export function AdminDashboard() {
                 </div>
               </div>
 
+              {/* Flight Search, Multi-City & GDS Controls */}
+              <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
+                <div className="flex items-center gap-2 text-[#00026E]">
+                  <Plane className="h-4 w-4" />
+                  <h2 className="text-sm font-extrabold">Flight Search, Multi-City &amp; GDS Engine Controls</h2>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Maintain Multi-City search availability, maximum flight legs, and GDS booking-class (RBD) matrix display across the storefront.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-lg bg-[#F5F7FA] px-3 py-2.5 font-bold text-[#00026E] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.enableMultiCityFlights !== false}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, enableMultiCityFlights: e.target.checked })}
+                    />
+                    Enable Multi-City Flight Search
+                  </label>
+                  <label className="inline-flex items-center gap-2 rounded-lg bg-[#F5F7FA] px-3 py-2.5 font-bold text-[#00026E] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.enableGdsClassMatrix !== false}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, enableGdsClassMatrix: e.target.checked })}
+                    />
+                    Show GDS Booking-Class (RBD) Matrix
+                  </label>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Max Multi-City Flight Legs</label>
+                    <select
+                      value={settingsDraft.multiCityMaxLegs ?? 4}
+                      onChange={(e) => setSettingsDraft({ ...settingsDraft, multiCityMaxLegs: Number(e.target.value) })}
+                      className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
+                    >
+                      <option value={2}>2 Legs (1 Extra City)</option>
+                      <option value={3}>3 Legs (2 Extra Cities)</option>
+                      <option value={4}>4 Legs (3 Extra Cities)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Default GDS RBD Sort Order</label>
+                    <select
+                      value={settingsDraft.gdsDefaultSortOrder ?? 'lowest_first'}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          gdsDefaultSortOrder: e.target.value as 'lowest_first' | 'cabin_order',
+                        })
+                      }
+                      className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
+                    >
+                      <option value="lowest_first">Lowest Fare First (Recommended)</option>
+                      <option value="cabin_order">Cabin Order (ECO → PEC → BUS → FST)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
               {/* Payment Gateway & Checkout Methods Control */}
               <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -2989,13 +3632,67 @@ export function AdminDashboard() {
                     <input type="checkbox" checked={settingsDraft.allowNewRegistrations} onChange={(e) => setSettingsDraft({ ...settingsDraft, allowNewRegistrations: e.target.checked })} /> Allow New Traveler Signups
                   </label>
                 </div>
+                <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-extrabold text-[#00026E]">
+                        UI Animation &amp; Motion Engine (Search Boxes, Airlines, Flags &amp; Loaders)
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Control live animation energy across airline emblems, silk flags, search inputs, CTA sheen, and loaders.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                      <AirlineLogo code="EK" name="Emirates" size="xs" />
+                      <CountryFlag countryCode="BD" countryName="Bangladesh" size="sm" />
+                      <InlineSpinner size="xs" tone="navy" />
+                      <span className="text-[10px] font-bold text-[#00026E]">Live Preview</span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(
+                      [
+                        ['dynamic', 'Dynamic Aviation', 'Full airline sheen, flag wave, radar loader & CTA sweep'],
+                        ['balanced', 'Balanced Studio', 'Gentle cadence with subtle hover lift & crisp transitions'],
+                        ['calm', 'Calm / Accessible', 'Static crests & badges, keeps progress spinners active'],
+                      ] as const
+                    ).map(([modeVal, modeTitle, modeDesc]) => {
+                      const activeMode = motionMode === modeVal;
+                      return (
+                        <button
+                          key={modeVal}
+                          type="button"
+                          onClick={() => {
+                            setMotionModeState(modeVal);
+                            applyMotionMode(modeVal);
+                            setNotice(`UI Motion preset updated to "${modeTitle}".`);
+                          }}
+                          className={`mti-card-interactive text-left rounded-lg border p-2.5 cursor-pointer ${
+                            activeMode
+                              ? 'bg-[#00026E] text-white border-[#00026E]'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <span className={`block text-xs font-extrabold ${activeMode ? 'text-[#FCCD03]' : 'text-[#00026E]'}`}>
+                            {modeTitle}
+                          </span>
+                          <span className={`block text-[10px] mt-0.5 ${activeMode ? 'text-blue-100' : 'text-slate-500'}`}>
+                            {modeDesc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {isAdmin && (
                   <button
                     type="submit"
                     disabled={saving}
-                    className="w-full rounded-xl bg-[#00026E] hover:bg-[#0B1D8F] py-3 text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
+                    className="mti-cta-sheen w-full rounded-xl bg-[#00026E] hover:bg-[#0B1D8F] py-3 text-xs font-extrabold text-white inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
-                    {saving ? 'Saving Controls...' : 'Save Brand, CMS, Service Toggles & Pricing'}
+                    {saving && <InlineSpinner size="sm" tone="gold" />}
+                    <span>{saving ? 'Saving Controls...' : 'Save Brand, CMS, Service Toggles & Pricing'}</span>
                   </button>
                 )}
               </div>
@@ -3024,12 +3721,180 @@ export function AdminDashboard() {
           </div>
         )}
 
+        {/* MODAL: ISSUE & DELIVER PNR / E-TICKET NUMBER */}
+        {deliveringBooking && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
+            <form
+              onSubmit={handleDeliverTicket}
+              className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="h-9 w-9 rounded-xl bg-[#00026E] text-[#FCCD03] flex items-center justify-center">
+                    <Ticket className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">Flight Ticket Issuance &amp; Delivery</span>
+                    <h3 className="text-base font-extrabold text-[#00026E]">
+                      {deliveringBooking.bookingRef} · {deliveringBooking.customerName}
+                    </h3>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setDeliveringBooking(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Itinerary &amp; Segment Details</span>
+                  <p className="font-extrabold text-[#00026E] text-sm mt-0.5">{deliveringBooking.title}</p>
+                  {deliveringBooking.subtitle && <p className="text-slate-600 mt-0.5">{deliveringBooking.subtitle}</p>}
+                  <p className="text-slate-600 mt-0.5">
+                    {deliveringBooking.origin ? `${deliveringBooking.origin} → ` : ''}{deliveringBooking.destination} · Date: {deliveringBooking.checkInDate}{deliveringBooking.checkOutDate ? ` → ${deliveringBooking.checkOutDate}` : ''}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Traveler &amp; Billing</span>
+                  <p className="font-bold text-slate-900 mt-0.5">{deliveringBooking.customerEmail}</p>
+                  {deliveringBooking.customerPhone && <p className="text-slate-600">{deliveringBooking.customerPhone}</p>}
+                  <p className="text-slate-700 mt-0.5">
+                    {deliveringBooking.travelersCount} Traveler(s) · <strong>{formatPrice(deliveringBooking.totalAmount, deliveringBooking.currency)}</strong> ({deliveringBooking.paymentStatus.toUpperCase()})
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#00026E]">Enter GDS / Airline Credentials to Deliver</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const randCode = (len: number) =>
+                      Array.from({ length: len }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+                    const randDigits = (len: number) =>
+                      Array.from({ length: len }, () => Math.floor(Math.random() * 10)).join('');
+                    setDeliveryForm((prev) => ({
+                      ...prev,
+                      reservationPnr: prev.reservationPnr || randCode(6),
+                      airlinePnr: prev.airlinePnr || randCode(6),
+                      ticketNumber: prev.ticketNumber || `176-${randDigits(10)}`,
+                      ticketDeliveryStatus: 'delivered',
+                      status: 'confirmed',
+                    }));
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-[#00026E] cursor-pointer"
+                >
+                  Auto-Generate Sample PNR &amp; Ticket #
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Reservation PNR (GDS)</label>
+                  <input
+                    required
+                    value={deliveryForm.reservationPnr}
+                    onChange={(e) => setDeliveryForm({ ...deliveryForm, reservationPnr: e.target.value.toUpperCase() })}
+                    placeholder="e.g. Q7K9LM"
+                    className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold uppercase text-[#00026E]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Airline PNR</label>
+                  <input
+                    required
+                    value={deliveryForm.airlinePnr}
+                    onChange={(e) => setDeliveryForm({ ...deliveryForm, airlinePnr: e.target.value.toUpperCase() })}
+                    placeholder="e.g. EK4B8P"
+                    className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold uppercase text-[#00026E]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">E-Ticket Number(s)</label>
+                  <input
+                    required
+                    value={deliveryForm.ticketNumber}
+                    onChange={(e) => setDeliveryForm({ ...deliveryForm, ticketNumber: e.target.value })}
+                    placeholder="e.g. 176-2489103452"
+                    className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold text-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Ticket Delivery Status</label>
+                  <select
+                    value={deliveryForm.ticketDeliveryStatus}
+                    onChange={(e) =>
+                      setDeliveryForm({
+                        ...deliveryForm,
+                        ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']>,
+                      })
+                    }
+                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
+                  >
+                    <option value="pending">pending</option>
+                    <option value="issued">issued</option>
+                    <option value="delivered">delivered (visible to traveler)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
+                  <select
+                    value={deliveryForm.status}
+                    onChange={(e) => setDeliveryForm({ ...deliveryForm, status: e.target.value as BookingStatus })}
+                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
+                  >
+                    <option value="pending">pending</option>
+                    <option value="confirmed">confirmed</option>
+                    <option value="checked_in">checked_in</option>
+                    <option value="completed">completed</option>
+                    <option value="cancelled">cancelled</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
+                  <select
+                    value={deliveryForm.paymentStatus}
+                    onChange={(e) =>
+                      setDeliveryForm({ ...deliveryForm, paymentStatus: e.target.value as Booking['paymentStatus'] })
+                    }
+                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
+                  >
+                    <option value="unpaid">unpaid</option>
+                    <option value="paid">paid</option>
+                    <option value="refunded">refunded</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block font-semibold text-slate-600 mb-1">Delivery Remarks / Check-in Instructions</label>
+                  <textarea
+                    rows={2}
+                    value={deliveryForm.notes}
+                    onChange={(e) => setDeliveryForm({ ...deliveryForm, notes: e.target.value })}
+                    placeholder="Baggage allowance, terminal gate instructions, or reissue policy..."
+                    className="w-full rounded border border-slate-200 px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" onClick={() => setDeliveringBooking(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving} className="mti-cta-sheen inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] hover:bg-[#0B1D8F] px-5 py-2 font-extrabold text-white cursor-pointer disabled:opacity-60">
+                  {saving ? <InlineSpinner size="xs" tone="gold" /> : <Send className="h-3.5 w-3.5" />}
+                  <span>{saving ? 'Delivering Ticket...' : 'Save & Deliver Ticket'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
         {/* MODAL: FULL EDIT BOOKING */}
         {editingBooking && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
             <form
               onSubmit={handleSaveBookingEdit}
-              className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8"
+              className="mti-modal-enter w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8"
             >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
@@ -3058,8 +3923,41 @@ export function AdminDashboard() {
                   <input required value={editingBooking.title} onChange={(e) => setEditingBooking({ ...editingBooking, title: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5" />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Airline / Hotel PNR Ref</label>
-                  <input value={editingBooking.externalRef || ''} placeholder="e.g. MTI-PNR-9421" onChange={(e) => setEditingBooking({ ...editingBooking, externalRef: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono" />
+                  <label className="block font-semibold text-slate-600 mb-1">Combined External Ref</label>
+                  <input value={editingBooking.externalRef || ''} placeholder="e.g. Q7K9LM / EK4B8P" onChange={(e) => setEditingBooking({ ...editingBooking, externalRef: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Reservation PNR</label>
+                  <input value={editingBooking.reservationPnr || ''} placeholder="e.g. Q7K9LM" onChange={(e) => setEditingBooking({ ...editingBooking, reservationPnr: e.target.value.toUpperCase() })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Airline PNR</label>
+                  <input value={editingBooking.airlinePnr || ''} placeholder="e.g. EK4B8P" onChange={(e) => setEditingBooking({ ...editingBooking, airlinePnr: e.target.value.toUpperCase() })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Ticket Number</label>
+                  <input value={editingBooking.ticketNumber || ''} placeholder="e.g. 176-2489103452" onChange={(e) => setEditingBooking({ ...editingBooking, ticketNumber: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-600 mb-1">Flight / Fare Subtitle</label>
+                  <input value={editingBooking.subtitle || ''} onChange={(e) => setEditingBooking({ ...editingBooking, subtitle: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Delivery Status</label>
+                  <select
+                    value={editingBooking.ticketDeliveryStatus || 'pending'}
+                    onChange={(e) =>
+                      setEditingBooking({
+                        ...editingBooking,
+                        ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']>,
+                      })
+                    }
+                    className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-bold"
+                  >
+                    <option value="pending">pending</option>
+                    <option value="issued">issued</option>
+                    <option value="delivered">delivered</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Origin</label>
@@ -3126,7 +4024,10 @@ export function AdminDashboard() {
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button type="button" onClick={() => setEditingBooking(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded-lg bg-[#00026E] px-5 py-2 font-bold text-white cursor-pointer">Save Booking Changes</button>
+                <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] px-5 py-2 font-bold text-white cursor-pointer disabled:opacity-60">
+                  {saving && <InlineSpinner size="xs" tone="gold" />}
+                  <span>{saving ? 'Saving...' : 'Save Booking Changes'}</span>
+                </button>
               </div>
             </form>
           </div>
@@ -3135,43 +4036,123 @@ export function AdminDashboard() {
         {/* MODAL: PRINTABLE E-TICKET / INVOICE */}
         {ticketBooking && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
-            <div className="w-full max-w-xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl">
+            <div className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8">
               <div className="flex items-center justify-between border-b border-slate-200 pb-4">
                 <MTILogo brandShortName={settings.brandShortName || 'MTI'} />
                 <div className="text-right">
                   <p className="font-mono text-sm font-extrabold text-[#00026E]">{ticketBooking.bookingRef}</p>
-                  <p className="text-[11px] text-slate-500 uppercase">{ticketBooking.status} · {ticketBooking.paymentStatus}</p>
+                  <p className="text-[11px] text-slate-500 uppercase">
+                    {ticketBooking.status} · {ticketBooking.paymentStatus} · {ticketBooking.ticketDeliveryStatus || 'pending'}
+                  </p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3 bg-[#F5F7FA] rounded-xl p-4">
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl border border-[#00026E]/15 bg-blue-50/40 p-3.5">
                 <div>
-                  <span className="text-[11px] text-slate-400 block">Traveler</span>
-                  <strong className="text-[#00026E] text-sm">{ticketBooking.customerName}</strong>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Reservation PNR</span>
+                  <strong className="font-mono text-sm text-[#00026E]">{ticketBooking.reservationPnr || ticketBooking.externalRef || 'Pending'}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Airline PNR</span>
+                  <strong className="font-mono text-sm text-blue-700">{ticketBooking.airlinePnr || 'Pending'}</strong>
+                </div>
+                <div className="sm:col-span-2">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">E-Ticket Number(s)</span>
+                  <strong className="font-mono text-sm text-emerald-700">{ticketBooking.ticketNumber || 'Awaiting Issuance'}</strong>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#F5F7FA] rounded-xl p-4">
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Traveler Details</span>
+                  <strong className="text-[#00026E] text-sm block">{ticketBooking.customerName}</strong>
                   <p className="text-slate-600">{ticketBooking.customerEmail}</p>
                   {ticketBooking.customerPhone && <p className="text-slate-600">{ticketBooking.customerPhone}</p>}
+                  <p className="text-slate-600">Travelers: {ticketBooking.travelersCount}</p>
                 </div>
-                <div>
-                  <span className="text-[11px] text-slate-400 block">Itinerary</span>
-                  <strong className="text-[#00026E] text-sm">{ticketBooking.title}</strong>
+                <div className="space-y-1">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Itinerary &amp; Schedule</span>
+                  <strong className="text-[#00026E] text-sm block">{ticketBooking.title}</strong>
+                  {ticketBooking.subtitle && <p className="text-slate-700 font-medium">{ticketBooking.subtitle}</p>}
                   <p className="text-slate-600">{ticketBooking.origin ? `${ticketBooking.origin} → ` : ''}{ticketBooking.destination}</p>
-                  <p className="text-slate-600">Date: {ticketBooking.checkInDate} · {ticketBooking.travelersCount} Traveler(s)</p>
+                  <p className="text-slate-600">Dates: {ticketBooking.checkInDate}{ticketBooking.checkOutDate ? ` → ${ticketBooking.checkOutDate}` : ''}</p>
                 </div>
               </div>
-              <div className="border-t border-slate-100 pt-3 flex items-center justify-between">
-                <div>
-                  <span className="text-slate-400 block">Provider / PNR Reference</span>
-                  <strong className="font-mono text-[#00026E]">{ticketBooking.externalRef || ticketBooking.provider}</strong>
+
+              {(ticketBooking.addonsSummary || ticketBooking.notes) && (
+                <div className="rounded-xl border border-slate-200 p-3.5 space-y-1 text-slate-700">
+                  {ticketBooking.addonsSummary && (
+                    <p><strong>Add-ons:</strong> {ticketBooking.addonsSummary}</p>
+                  )}
+                  {ticketBooking.notes && (
+                    <p><strong>Remarks &amp; Flight Timing:</strong> {ticketBooking.notes}</p>
+                  )}
                 </div>
-                <div className="text-right">
-                  <span className="text-slate-400 block">Total Paid / Billed</span>
-                  <strong className="text-lg font-extrabold text-[#00026E] tabular-nums">{formatPrice(ticketBooking.totalAmount, ticketBooking.currency)}</strong>
+              )}
+
+              <div className="rounded-xl border border-slate-200 p-4 space-y-1.5">
+                <div className="flex justify-between text-slate-600">
+                  <span>Base Fare</span>
+                  <span className="font-bold tabular-nums">{formatPrice(ticketBooking.baseAmount, ticketBooking.currency)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Service &amp; Markup</span>
+                  <span className="font-bold tabular-nums">{formatPrice(ticketBooking.markupAmount, ticketBooking.currency)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Airport &amp; Gov. Taxes</span>
+                  <span className="font-bold tabular-nums">{formatPrice(ticketBooking.taxAmount, ticketBooking.currency)}</span>
+                </div>
+                {(ticketBooking.discountAmount ?? 0) > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Promo Discount {ticketBooking.promoCode ? `(${ticketBooking.promoCode})` : ''}</span>
+                    <span className="tabular-nums">-{formatPrice(ticketBooking.discountAmount ?? 0, ticketBooking.currency)}</span>
+                  </div>
+                )}
+                <div className="border-t border-slate-200 pt-2 flex items-center justify-between">
+                  <div>
+                    <span className="text-slate-400 block">Supplier / Payment</span>
+                    <strong className="font-mono text-[#00026E]">{ticketBooking.provider} · {ticketBooking.paymentMethod || ticketBooking.paymentStatus}</strong>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-400 block">Total Billed</span>
+                    <strong className="text-lg font-extrabold text-[#00026E] tabular-nums">{formatPrice(ticketBooking.totalAmount, ticketBooking.currency)}</strong>
+                  </div>
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-3">
                 Issued by {settings.companyName || 'Maliha Travels International (MTI)'} · Hotline: {settings.supportPhone} · {settings.supportEmail}
               </p>
-              <div className="flex justify-end gap-2 print:hidden">
+              <div className="flex flex-wrap justify-end gap-2 print:hidden">
                 <button type="button" onClick={() => setTicketBooking(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Close</button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadETicketPdf(ticketBooking, settings, {
+                      withPrice: false,
+                      forceShowUnmasked: true,
+                      displayCurrency: currency,
+                      exchangeRateBdt: settings.exchangeRateBdt || 120,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#00026E] text-[#00026E] hover:bg-slate-50 px-3.5 py-2 font-bold cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5" /> PDF (Without Price)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadETicketPdf(ticketBooking, settings, {
+                      withPrice: true,
+                      forceShowUnmasked: true,
+                      displayCurrency: currency,
+                      exchangeRateBdt: settings.exchangeRateBdt || 120,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FCCD03] hover:bg-[#eab308] text-[#00026E] px-3.5 py-2 font-extrabold cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" /> PDF (With Price)
+                </button>
                 <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] px-4 py-2 font-bold text-white cursor-pointer">
                   <Printer className="h-3.5 w-3.5" /> Print E-Ticket
                 </button>
@@ -3218,7 +4199,10 @@ export function AdminDashboard() {
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setInspectingInquiry(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Cancel</button>
-                <button type="submit" disabled={saving} className="rounded-lg bg-[#00026E] px-5 py-2 font-bold text-white cursor-pointer">Save Response</button>
+                <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] px-5 py-2 font-bold text-white cursor-pointer disabled:opacity-60">
+                  {saving && <InlineSpinner size="xs" tone="gold" />}
+                  <span>{saving ? 'Saving...' : 'Save Response'}</span>
+                </button>
               </div>
             </form>
           </div>

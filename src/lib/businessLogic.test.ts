@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import {
   calculateBookingPricing,
   calculatePromoDiscount,
+  canAccessAdminConsole,
+  canAccessManagerPortal,
+  canAccessStaffDesk,
   computeAdminMetrics,
   DEFAULT_BUSINESS_SETTINGS,
   filterAndPaginate,
   formatMoneyDisplay,
+  formatUserFacingError,
   generateBookingRef,
+  getCustomerTicketDisplay,
+  isCustomerTicketReady,
   validateBookingInput,
   validateManualFlightInput,
   validatePackageInput,
@@ -25,13 +31,21 @@ import {
 } from './travelNormalizers.ts';
 import {
   countryCodeToFlag,
+  findAirportByCode,
   getAirlineLogoPaths,
+  getGlobalAirportsCount,
   IATA_AIRLINES,
   IATA_AIRPORTS,
+  mergeGlobalAirportRecords,
   searchHotelDestinations,
   searchIataAirlines,
   searchIataAirportsAndAirlines,
 } from './iataDirectory.ts';
+import {
+  buildETicketViewModel,
+  buildFlightItineraryMeta,
+  parseItineraryMeta,
+} from './eticketPdf.ts';
 import type { Booking, TravelPackage, UserProfile } from './types.ts';
 
 test('calculateBookingPricing applies markup, flat service fee, tax, and promo discount accurately', () => {
@@ -320,8 +334,14 @@ test('manual flights support domestic & international validation and map cleanly
 });
 
 test('IATA directory supports searching airlines, codes, countries, airports, flags, and hotel cities', () => {
-  assert.ok(IATA_AIRLINES.length >= 90);
-  assert.ok(IATA_AIRPORTS.length >= 70);
+  assert.ok(IATA_AIRLINES.length >= 385);
+  assert.ok(IATA_AIRPORTS.length >= 180);
+
+  const iataCountries = new Set(IATA_AIRLINES.filter((a) => a.iataMember).map((a) => a.country));
+  const airportCountries = new Set(IATA_AIRPORTS.map((ap) => ap.country));
+  for (const country of iataCountries) {
+    assert.ok(airportCountries.has(country), `Missing IATA airport coverage for ${country}`);
+  }
 
   assert.equal(countryCodeToFlag('BD'), '🇧🇩');
   assert.equal(countryCodeToFlag('AE'), '🇦🇪');
@@ -335,9 +355,16 @@ test('IATA directory supports searching airlines, codes, countries, airports, fl
   assert.ok(ukSearch.airports.some((a) => a.code === 'LHR'));
   assert.ok(ukSearch.matchedAirlines.some((a) => a.code === 'BA'));
 
+  const trSearch = searchIataAirportsAndAirlines('Turkey', 20);
+  assert.ok(trSearch.airports.some((a) => a.code === 'IST'));
+  assert.ok(trSearch.matchedAirlines.some((a) => a.code === 'TK'));
+
   const bimanSearch = searchIataAirlines('Biman', 10);
   assert.equal(bimanSearch[0]?.code, 'BG');
   assert.equal(bimanSearch[0]?.countryCode, 'BD');
+
+  const prefixSearch = searchIataAirlines('176', 5);
+  assert.equal(prefixSearch[0]?.code, 'EK');
 
   const hotelCox = searchHotelDestinations('Cox', 10);
   assert.ok(hotelCox.some((d) => d.city.includes('Cox') && d.countryCode === 'BD'));
@@ -591,5 +618,211 @@ test('GDS booking classes (RBD) include exact seat counts and monotonic per-clas
     }
   }
 });
+
+test('formatUserFacingError converts serialized FirestoreErrorInfo JSON and Firebase codes cleanly', () => {
+  const jsonErr = new Error(
+    JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      operationType: 'create',
+      path: 'bookings/bk_123',
+    }),
+  );
+  const friendly = formatUserFacingError(jsonErr);
+  assert.equal(friendly.includes('{'), false);
+  assert.ok(friendly.toLowerCase().includes('permission'));
+
+  assert.equal(
+    formatUserFacingError(new Error('The query requires an index (failed-precondition)')),
+    'This query is syncing its index. Please refresh in a moment.',
+  );
+  assert.equal(formatUserFacingError(null, 'Custom fallback'), 'Custom fallback');
+});
+
+test('strict 4-role RBAC matrix separates customer, staff, manager, and admin portals', () => {
+  // Customer & guest access: denied everywhere
+  assert.equal(canAccessAdminConsole(undefined), false);
+  assert.equal(canAccessAdminConsole('customer'), false);
+  assert.equal(canAccessManagerPortal('customer'), false);
+  assert.equal(canAccessStaffDesk('customer'), false);
+
+  // Staff: Ticketing & Inquiries desk ONLY
+  assert.equal(canAccessStaffDesk('staff'), true);
+  assert.equal(canAccessManagerPortal('staff'), false);
+  assert.equal(canAccessAdminConsole('staff'), false);
+
+  // Manager: Manager Portal + Staff Desk fallback, never Super-Admin Console
+  assert.equal(canAccessStaffDesk('manager'), true);
+  assert.equal(canAccessManagerPortal('manager'), true);
+  assert.equal(canAccessAdminConsole('manager'), false);
+
+  // Admin & verified bootstrap admin: full access
+  assert.equal(canAccessStaffDesk('admin'), true);
+  assert.equal(canAccessManagerPortal('admin'), true);
+  assert.equal(canAccessAdminConsole('admin'), true);
+  assert.equal(canAccessAdminConsole('customer', true), true);
+});
+
+test('customer ticket readiness masks PNR and ticket numbers until issued or delivered', () => {
+  const baseBooking: Booking = {
+    id: 'bk_gate_1',
+    bookingRef: 'MTI-901234',
+    externalRef: 'RES-9012',
+    reservationPnr: 'GDS88X',
+    airlinePnr: 'BG77Q9',
+    ticketNumber: '997-2401199881',
+    ticketDeliveryStatus: 'pending',
+    userId: 'usr_1',
+    customerName: 'Nadia Rahman',
+    customerEmail: 'nadia@example.com',
+    customerPhone: '+8801711000000',
+    bookingType: 'flight',
+    title: 'Biman Bangladesh Airlines (BG 347)',
+    subtitle: 'BG 347 · Economy',
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-12-20',
+    checkOutDate: '2026-12-27',
+    travelersCount: 1,
+    baseAmount: 500,
+    markupAmount: 25,
+    taxAmount: 26,
+    discountAmount: 0,
+    totalAmount: 551,
+    currency: 'USD',
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    provider: 'GDS',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:05:00.000Z',
+  };
+
+  assert.equal(isCustomerTicketReady(baseBooking), false);
+  const masked = getCustomerTicketDisplay(baseBooking);
+  assert.equal(masked.ready, false);
+  assert.equal(masked.reservationPnr, 'Pending Desk Issuance');
+  assert.equal(masked.airlinePnr, 'Pending Desk Issuance');
+  assert.equal(masked.ticketNumber, 'Pending Desk Issuance');
+
+  const issuedBooking: Booking = { ...baseBooking, ticketDeliveryStatus: 'issued' };
+  assert.equal(isCustomerTicketReady(issuedBooking), true);
+  assert.equal(getCustomerTicketDisplay(issuedBooking).reservationPnr, 'GDS88X');
+
+  const deliveredBooking: Booking = { ...baseBooking, ticketDeliveryStatus: 'delivered' };
+  const ready = getCustomerTicketDisplay(deliveredBooking);
+  assert.equal(ready.ready, true);
+  assert.equal(ready.deliveryLabel, 'E-Ticket Delivered');
+  assert.equal(ready.airlinePnr, 'BG77Q9');
+  assert.equal(ready.ticketNumber, '997-2401199881');
+});
+
+test('mergeGlobalAirportRecords hydrates full IATA JSON directory including AAA (Anaa Airport)', () => {
+  const beforeCount = getGlobalAirportsCount();
+  const afterCount = mergeGlobalAirportRecords([
+    {
+      iata_code: 'AAA',
+      name: 'Anaa Airport',
+      municipality: 'Anaa',
+      iso_country: 'PF',
+      continent: 'OC',
+      type: 'medium_airport',
+      scheduled_service: 'yes',
+    },
+    {
+      iata_code: 'DAC', // already curated — should not duplicate
+      name: 'Duplicate Dhaka',
+      municipality: 'Dhaka',
+      iso_country: 'BD',
+      type: 'large_airport',
+    },
+    {
+      iata_code: 'ZZX', // closed airport — should skip
+      name: 'Closed Strip',
+      type: 'closed',
+    },
+  ]);
+
+  assert.ok(afterCount >= beforeCount + 1);
+  const aaa = findAirportByCode('AAA');
+  assert.ok(aaa);
+  assert.equal(aaa?.name, 'Anaa Airport');
+  assert.equal(aaa?.countryCode, 'PF');
+  assert.equal(findAirportByCode('ZZX'), undefined);
+
+  const searchHit = searchIataAirportsAndAirlines('AAA', 10);
+  assert.ok(searchHit.airports.some((ap) => ap.code === 'AAA' && ap.name === 'Anaa Airport'));
+});
+
+test('buildETicketViewModel renders both With Price and Without Price modes and honors customer PNR gate', () => {
+  const sampleFlights = buildFallbackFlights({
+    origin: 'DAC',
+    destination: 'DXB',
+    departureDate: '2026-12-22',
+    cabinClass: 'ECO',
+    tripType: 'oneway',
+  });
+  const flight = sampleFlights[0];
+  const fare = flight.fareOptions![0];
+  const itineraryMeta = buildFlightItineraryMeta(flight, fare);
+  const parsedMeta = parseItineraryMeta(itineraryMeta);
+  assert.ok(parsedMeta);
+  assert.ok(parsedMeta!.legs.length >= 1);
+
+  const booking: Booking = {
+    id: 'bk_pdf_1',
+    bookingRef: 'TBBR00515401',
+    reservationPnr: 'P9X77M',
+    airlinePnr: 'EK491B',
+    ticketNumber: '176-5540991201',
+    ticketDeliveryStatus: 'pending',
+    userId: 'usr_2',
+    customerName: 'Tariqul Islam',
+    customerEmail: 'tariq@example.com',
+    customerPhone: '+8801811000000',
+    bookingType: 'flight',
+    title: `${flight.airline} (${flight.flightNumber})`,
+    subtitle: `${flight.flightNumber} · Economy`,
+    origin: 'DAC',
+    destination: 'DXB',
+    checkInDate: '2026-12-22',
+    checkOutDate: '2026-12-22',
+    travelersCount: 1,
+    baseAmount: 620,
+    markupAmount: 28,
+    taxAmount: 32,
+    discountAmount: 20,
+    promoCode: 'MTI20',
+    totalAmount: 660,
+    currency: 'USD',
+    status: 'confirmed',
+    paymentStatus: 'paid',
+    provider: 'Emirates NDC',
+    itineraryMeta,
+    createdAt: '2026-12-02T08:00:00.000Z',
+    updatedAt: '2026-12-02T08:10:00.000Z',
+  };
+
+  // Pending customer download masks PNR & ticket
+  const pendingCustomerVm = buildETicketViewModel(booking, DEFAULT_BUSINESS_SETTINGS, { withPrice: false });
+  assert.equal(pendingCustomerVm.isReleased, false);
+  assert.equal(pendingCustomerVm.fareSummary, null);
+  assert.equal(pendingCustomerVm.fileName, 'E-Ticket-TBBR00515401.pdf');
+  assert.equal(pendingCustomerVm.metadataCells.find((c) => c.label === 'RESERVATION PNR')?.value, 'Pending issuance');
+
+  // Desk preview forces unmasked + withPrice includes fare breakdown & grand total
+  const deskWithPriceVm = buildETicketViewModel(
+    { ...booking, ticketDeliveryStatus: 'delivered' },
+    DEFAULT_BUSINESS_SETTINGS,
+    { withPrice: true, displayCurrency: 'BDT', exchangeRateBdt: 120 },
+  );
+  assert.equal(deskWithPriceVm.isReleased, true);
+  assert.equal(deskWithPriceVm.fileName, 'E-Ticket-TBBR00515401-with-price.pdf');
+  assert.ok(deskWithPriceVm.fareSummary);
+  assert.ok(deskWithPriceVm.fareSummary!.rows.length >= 4);
+  assert.equal(deskWithPriceVm.metadataCells.find((c) => c.label === 'RESERVATION PNR')?.value, 'P9X77M');
+  assert.equal(deskWithPriceVm.metadataCells.find((c) => c.label === 'AIRLINE PNR')?.value, 'EK491B');
+  assert.equal(deskWithPriceVm.passengers[0].ticketNumber, '176-5540991201');
+});
+
+
 
 

@@ -6,10 +6,13 @@ import { fileURLToPath } from 'node:url';
 import {
   buildFallbackFlights,
   buildFallbackHotels,
+  buildMultiCityFallbackFlights,
+  combineMultiCityFlightLegs,
   computeNightsBetween,
   normalizeBookingHotels,
   normalizePricelineFlights,
 } from './src/lib/travelNormalizers.ts';
+import type { FlightResult, MultiCityLegInput } from './src/lib/types.ts';
 import {
   searchHotelDestinations,
   searchIataAirportsAndAirlines,
@@ -103,14 +106,147 @@ async function createApp() {
   });
 
   app.get('/api/flights/search', async (req: Request, res: Response) => {
+    const tripType = cleanQueryText(req.query.tripType || (req.query.returnDate ? 'roundway' : 'oneway'), 16).toLowerCase();
+    const adults = Math.min(9, Math.max(1, Number(req.query.adults || 1) || 1));
+    const cabinClassRaw = cleanQueryText(req.query.cabinClass || 'ECO', 6).toUpperCase();
+    const cabinClass = ['ECO', 'PEC', 'BUS', 'FST'].includes(cabinClassRaw) ? cabinClassRaw : 'ECO';
+    const apiKey = process.env.PRICELINE_RAPIDAPI_KEY?.trim();
+
+    if (tripType === 'multicity') {
+      let parsedLegs: MultiCityLegInput[] = [];
+      const rawLegsParam = typeof req.query.legs === 'string' ? req.query.legs : '';
+      if (rawLegsParam) {
+        try {
+          const rawJson = JSON.parse(rawLegsParam);
+          if (Array.isArray(rawJson)) {
+            parsedLegs = rawJson.slice(0, 4).map((l: Record<string, unknown>) => ({
+              origin: cleanQueryText(l?.origin, 3).toUpperCase(),
+              destination: cleanQueryText(l?.destination, 3).toUpperCase(),
+              departureDate: cleanQueryText(l?.departureDate, 10),
+            }));
+          }
+        } catch {
+          return res.status(400).json({ error: 'Multi-city legs must be a valid JSON array.' });
+        }
+      } else {
+        const o = cleanQueryText(req.query.origin, 3).toUpperCase();
+        const d = cleanQueryText(req.query.destination, 3).toUpperCase();
+        const dep = cleanQueryText(req.query.departureDate, 10);
+        if (o && d && dep) {
+          parsedLegs = [
+            { origin: o, destination: d, departureDate: dep },
+            {
+              origin: d,
+              destination: o,
+              departureDate: new Date((Date.parse(dep) || Date.now()) + 4 * 86400000).toISOString().slice(0, 10),
+            },
+          ];
+        }
+      }
+
+      if (parsedLegs.length < 2 || parsedLegs.length > 4) {
+        return res.status(400).json({ error: 'Multi-city search requires between 2 and 4 flight legs.' });
+      }
+
+      for (let i = 0; i < parsedLegs.length; i++) {
+        const leg = parsedLegs[i];
+        if (!IATA_REGEX.test(leg.origin) || !IATA_REGEX.test(leg.destination)) {
+          return res.status(400).json({ error: `Leg ${i + 1} origin and destination must be valid 3-letter IATA airport codes.` });
+        }
+        if (leg.origin === leg.destination) {
+          return res.status(400).json({ error: `Leg ${i + 1} origin and destination airports cannot be the same.` });
+        }
+        if (!DATE_REGEX.test(leg.departureDate)) {
+          return res.status(400).json({ error: `Leg ${i + 1} departure date must be in YYYY-MM-DD format.` });
+        }
+      }
+
+      if (apiKey) {
+        try {
+          let anyLive = false;
+          const legResultsMatrix: FlightResult[][] = await Promise.all(
+            parsedLegs.map(async (leg) => {
+              try {
+                const qs = new URLSearchParams({
+                  location_departure: leg.origin,
+                  location_arrival: leg.destination,
+                  date_departure: leg.departureDate,
+                  sort_order: 'PRICE',
+                  class_type: cabinClass,
+                  number_of_passengers: String(adults),
+                });
+                const url = `https://${PRICELINE_HOST}/v1/flights/search-one-way?${qs.toString()}`;
+                const upstream = await fetchWithTimeout(url, {
+                  'x-rapidapi-key': apiKey,
+                  'x-rapidapi-host': PRICELINE_HOST,
+                });
+                if (upstream.ok && upstream.json) {
+                  const normalized = normalizePricelineFlights(upstream.json, {
+                    origin: leg.origin,
+                    destination: leg.destination,
+                    departureDate: leg.departureDate,
+                    tripType: 'oneway',
+                    cabinClass,
+                  });
+                  if (normalized.length > 0) {
+                    anyLive = true;
+                    return normalized;
+                  }
+                }
+              } catch {
+                // Fall back per leg cleanly
+              }
+              return buildFallbackFlights({
+                origin: leg.origin,
+                destination: leg.destination,
+                departureDate: leg.departureDate,
+                tripType: 'oneway',
+                cabinClass,
+              });
+            }),
+          );
+
+          if (anyLive && legResultsMatrix.every((arr) => arr.length > 0)) {
+            const combined = combineMultiCityFlightLegs({
+              legResultsMatrix,
+              legs: parsedLegs,
+              cabinClass,
+              providerOverride: 'Priceline Live',
+            });
+            if (combined.length > 0) {
+              return res.json({
+                source: 'rapidapi',
+                live: true,
+                tripType: 'multicity',
+                legsCount: parsedLegs.length,
+                totalCount: combined.length,
+                results: combined,
+              });
+            }
+          }
+        } catch {
+          // Fall through cleanly to MTI Multi-City Fare Engine
+        }
+      }
+
+      const fallbackMc = buildMultiCityFallbackFlights({
+        legs: parsedLegs,
+        cabinClass,
+      });
+      return res.json({
+        source: 'catalog_fallback',
+        live: false,
+        tripType: 'multicity',
+        legsCount: parsedLegs.length,
+        totalCount: fallbackMc.length,
+        results: fallbackMc,
+      });
+    }
+
     const origin = cleanQueryText(req.query.origin, 3).toUpperCase();
     const destination = cleanQueryText(req.query.destination, 3).toUpperCase();
     const departureDate = cleanQueryText(req.query.departureDate, 10);
     const returnDate = cleanQueryText(req.query.returnDate, 10);
-    const tripType = cleanQueryText(req.query.tripType || (returnDate ? 'roundway' : 'oneway'), 16).toLowerCase();
-    const adults = Math.min(9, Math.max(1, Number(req.query.adults || 1) || 1));
-    const cabinClassRaw = cleanQueryText(req.query.cabinClass || 'ECO', 6).toUpperCase();
-    const cabinClass = ['ECO', 'PEC', 'BUS', 'FST'].includes(cabinClassRaw) ? cabinClassRaw : 'ECO';
 
     if (!IATA_REGEX.test(origin) || !IATA_REGEX.test(destination)) {
       return res.status(400).json({ error: 'Origin and destination must be valid 3-letter IATA airport codes.' });
@@ -130,8 +266,6 @@ async function createApp() {
       ? returnDate ||
         new Date((Date.parse(departureDate) || Date.now()) + 4 * 86400000).toISOString().slice(0, 10)
       : '';
-
-    const apiKey = process.env.PRICELINE_RAPIDAPI_KEY?.trim();
 
     if (apiKey) {
       try {

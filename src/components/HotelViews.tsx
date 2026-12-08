@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BedDouble,
   Bookmark,
@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { calculateBookingPricing, generateBookingRef } from '../lib/businessLogic.ts';
+import { calculateBookingPricing, generateBookingRef, validateBookingInput } from '../lib/businessLogic.ts';
 import { fetchUserTravelers } from '../lib/firestoreService.ts';
 import { computeNightsBetween } from '../lib/travelNormalizers.ts';
 import type {
@@ -27,6 +27,7 @@ import type {
   SavedTraveler,
 } from '../lib/types.ts';
 import { HotelDestinationCombobox, TravelDatePicker } from './SearchControls.tsx';
+import { AviationLoader } from './BrandEmblems.tsx';
 import type { HotelSearchParams } from './HomeStorefront.tsx';
 
 interface HotelResultsViewProps {
@@ -57,14 +58,33 @@ export function HotelResultsView({
   const [roomsInput, setRoomsInput] = useState(searchParams.rooms);
   const [adultsInput, setAdultsInput] = useState(searchParams.adults);
   const [guestsPopoverOpen, setGuestsPopoverOpen] = useState(false);
+  const [modifyError, setModifyError] = useState('');
+
+  useEffect(() => {
+    setCityInput(searchParams.city);
+    setCheckInInput(searchParams.checkInDate);
+    setCheckOutInput(searchParams.checkOutDate);
+    setRoomsInput(searchParams.rooms);
+    setAdultsInput(searchParams.adults);
+    setModifyError('');
+  }, [searchParams]);
+
+  const sliderMaxNightRate = useMemo(
+    () => Math.max(500, ...results.map((h) => Math.ceil((h.pricePerNight || 0) / 50) * 50)),
+    [results],
+  );
 
   const [nameFilter, setNameFilter] = useState('');
   const [starFilter, setStarFilter] = useState<number[]>([]);
   const [freeCancelOnly, setFreeCancelOnly] = useState(false);
   const [breakfastOnly, setBreakfastOnly] = useState(false);
-  const [maxNightRate, setMaxNightRate] = useState(400);
+  const [maxNightRate, setMaxNightRate] = useState(500);
   const [sortBy, setSortBy] = useState<'popularity' | 'price_asc' | 'rating_desc'>('popularity');
   const [mapModalOpen, setMapModalOpen] = useState(false);
+
+  useEffect(() => {
+    setMaxNightRate(sliderMaxNightRate);
+  }, [sliderMaxNightRate]);
 
   const filteredHotels = useMemo(() => {
     const list = results.filter((h) => {
@@ -180,22 +200,35 @@ export function HotelResultsView({
             <div className="md:col-span-2 flex">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const cleanCity = cityInput.trim();
+                  if (cleanCity.length < 2) {
+                    setModifyError('Please enter a valid destination city.');
+                    return;
+                  }
+                  if (checkInInput && checkOutInput && checkOutInput <= checkInInput) {
+                    setModifyError('Check-out date must be after check-in date.');
+                    return;
+                  }
+                  setModifyError('');
                   onReSearch({
                     ...searchParams,
-                    city: cityInput.trim() || "Cox's Bazar",
+                    city: cleanCity,
                     checkInDate: checkInInput,
                     checkOutDate: checkOutInput,
                     rooms: roomsInput,
                     adults: adultsInput,
-                  })
-                }
-                className="w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
+                  });
+                }}
+                className="mti-cta-sheen w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#00026E] shadow-md cursor-pointer"
               >
                 Modify Search
               </button>
             </div>
           </div>
+          {modifyError && (
+            <p className="text-xs font-semibold text-amber-200">{modifyError}</p>
+          )}
         </div>
       </div>
 
@@ -237,7 +270,7 @@ export function HotelResultsView({
                   setStarFilter([]);
                   setFreeCancelOnly(false);
                   setBreakfastOnly(false);
-                  setMaxNightRate(400);
+                  setMaxNightRate(sliderMaxNightRate);
                 }}
                 className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
               >
@@ -264,7 +297,7 @@ export function HotelResultsView({
               <input
                 type="range"
                 min={20}
-                max={400}
+                max={sliderMaxNightRate}
                 step={5}
                 value={maxNightRate}
                 onChange={(e) => setMaxNightRate(Number(e.target.value))}
@@ -344,10 +377,11 @@ export function HotelResultsView({
           </div>
 
           {loading ? (
-            <div className="rounded-xl bg-white border border-slate-200 p-10 text-center space-y-3">
-              <BedDouble className="h-10 w-10 text-[#00026E] mx-auto" />
-              <p className="text-sm font-bold text-[#00026E]">Finding the best hotel stays in {searchParams.city}...</p>
-            </div>
+            <AviationLoader
+              mode="hotel"
+              title={`Finding verified hotels & resorts in ${searchParams.city}...`}
+              subtitle="Comparing live room availability, instant confirmation offers, and guest ratings."
+            />
           ) : filteredHotels.length === 0 ? (
             <div className="rounded-xl bg-white border border-slate-200 p-8 text-center">
               <p className="text-sm font-bold text-[#00026E]">No hotels match your current filters.</p>
@@ -359,12 +393,15 @@ export function HotelResultsView({
               return (
                 <div
                   key={hotel.id}
-                  className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-12"
+                  className="mti-card-interactive rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden grid grid-cols-1 md:grid-cols-12"
                 >
                   <div className="md:col-span-4 relative bg-slate-100 min-h-[200px]">
                     <img
                       src={hotel.imageUrl || '/src/assets/images/dest_dubai_hotel_1796657924950.jpg'}
                       alt={hotel.name}
+                      onError={(e) => {
+                        e.currentTarget.src = '/src/assets/images/dest_dubai_hotel_1796657924950.jpg';
+                      }}
                       className="h-full w-full object-cover"
                       referrerPolicy="no-referrer"
                     />
@@ -560,6 +597,9 @@ export function HotelDetailsView({
               <img
                 src={hotel.imageUrl || '/src/assets/images/dest_dubai_hotel_1796657924950.jpg'}
                 alt={hotel.name}
+                onError={(e) => {
+                  e.currentTarget.src = '/src/assets/images/dest_dubai_hotel_1796657924950.jpg';
+                }}
                 className="h-full w-full object-cover"
                 referrerPolicy="no-referrer"
               />
@@ -807,11 +847,19 @@ export function HotelCheckoutView({
   const [couponMessage, setCouponMessage] = useState('');
   const [error, setError] = useState('');
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (firebaseUser) {
       void fetchUserTravelers(firebaseUser.uid).then(setSavedTravelers).catch(() => {});
     }
   }, [firebaseUser]);
+
+  useEffect(() => {
+    if (!guestName && userProfile?.displayName) setGuestName(userProfile.displayName);
+    if (!guestEmail && (userProfile?.email || firebaseUser?.email)) {
+      setGuestEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+    if (!guestPhone && userProfile?.phone) setGuestPhone(userProfile.phone);
+  }, [userProfile, firebaseUser, guestName, guestEmail, guestPhone]);
 
   const nights = hotel.nights || computeNightsBetween(searchParams.checkInDate, searchParams.checkOutDate);
   const unitStayBase = selectedRooms.reduce(
@@ -864,10 +912,18 @@ export function HotelCheckoutView({
 
   const handleContinue = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!guestName.trim() || !guestEmail.trim()) {
-      setError('Primary guest name and email are required.');
+    const travelers = Math.max(1, searchParams.adults + searchParams.children);
+    const check = validateBookingInput({
+      customerName: guestName,
+      customerEmail: guestEmail,
+      checkInDate: searchParams.checkInDate,
+      travelersCount: travelers,
+    });
+    if (!check.valid) {
+      setError(check.errors[0]);
       return;
     }
+    setError('');
     const roomSummary = selectedRooms.map((r) => `${r.qty}x ${r.room.name}`).join(', ');
     onProceedToPayment({
       bookingRef: generateBookingRef(),
@@ -1050,7 +1106,7 @@ export function HotelCheckoutView({
               </div>
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-3 text-sm font-extrabold text-[#00026E] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="mti-cta-sheen w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-3 text-sm font-extrabold text-[#00026E] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ShieldCheck className="h-4 w-4" />
                 <span>Proceed to Payment</span>

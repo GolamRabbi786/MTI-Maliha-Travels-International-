@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, FileCheck2, MapPin, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { formatUserFacingError } from '../lib/businessLogic.ts';
 import { createInquiryDoc } from '../lib/firestoreService.ts';
+import { ServiceEmblem } from './BrandEmblems.tsx';
 
 interface VisaViewProps {
   initialCountryCode?: string;
@@ -18,6 +20,20 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
   const [sentId, setSentId] = useState('');
   const [err, setErr] = useState('');
   const [applyModalOpen, setApplyModalOpen] = useState(false);
+
+  useEffect(() => {
+    setSelectedCode(initialCountryCode);
+  }, [initialCountryCode]);
+
+  useEffect(() => {
+    if (!name && (userProfile?.displayName || firebaseUser?.displayName)) {
+      setName(userProfile?.displayName || firebaseUser?.displayName || '');
+    }
+    if (!phone && userProfile?.phone) setPhone(userProfile.phone);
+    if (!email && (userProfile?.email || firebaseUser?.email)) {
+      setEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+  }, [userProfile, firebaseUser, name, phone, email]);
 
   const selectedVisa = useMemo(
     () =>
@@ -59,7 +75,7 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
       setSentId(id);
       setApplyModalOpen(false);
     } catch (error) {
-      setErr(error instanceof Error ? error.message : 'Unable to submit visa request.');
+      setErr(formatUserFacingError(error, 'Unable to submit visa request.'));
     }
   };
 
@@ -75,8 +91,11 @@ export function VisaView({ initialCountryCode = 'MY', onRequireAuth }: VisaViewP
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#00026E]/60 to-[#00026E]/85 flex flex-col justify-center">
           <div className="max-w-[1140px] mx-auto w-full px-4 sm:px-6 text-white">
-            <h1 className="text-2xl sm:text-3xl font-extrabold">Visa Requirements &amp; Online Assistance</h1>
-            <p className="text-xs sm:text-sm text-blue-100 mt-1">
+            <div className="inline-flex items-center gap-3">
+              <ServiceEmblem id="visa" active size="lg" className="bg-white/15" />
+              <h1 className="text-2xl sm:text-3xl font-extrabold">Visa Requirements &amp; Online Assistance</h1>
+            </div>
+            <p className="text-xs sm:text-sm text-blue-100 mt-1.5">
               Check embassy processing times, required documents, and start your application with {settings.companyName || 'Maliha Travels International (MTI)'} specialists.
             </p>
             <div className="mt-5 max-w-xl rounded-xl bg-white p-2 flex flex-col sm:flex-row gap-2 shadow-xl">

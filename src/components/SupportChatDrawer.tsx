@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Headphones, Send, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { formatUserFacingError } from '../lib/businessLogic.ts';
 import { createInquiryDoc } from '../lib/firestoreService.ts';
+import { InlineSpinner } from './BrandEmblems.tsx';
 
 interface SupportChatDrawerProps {
   open: boolean;
@@ -19,6 +21,16 @@ export function SupportChatDrawer({ open, onClose, onRequireAuth }: SupportChatD
   const [submitting, setSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!name && (userProfile?.displayName || firebaseUser?.displayName)) {
+      setName(userProfile?.displayName || firebaseUser?.displayName || '');
+    }
+    if (!email && (userProfile?.email || firebaseUser?.email)) {
+      setEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+    if (!phone && userProfile?.phone) setPhone(userProfile.phone);
+  }, [userProfile, firebaseUser, name, email, phone]);
 
   if (!open) return null;
 
@@ -51,7 +63,7 @@ export function SupportChatDrawer({ open, onClose, onRequireAuth }: SupportChatD
       setSubmittedId(id);
       setMessage('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send support message.');
+      setError(formatUserFacingError(err, 'Unable to send support message.'));
     } finally {
       setSubmitting(false);
     }
@@ -170,10 +182,10 @@ export function SupportChatDrawer({ open, onClose, onRequireAuth }: SupportChatD
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-lg bg-[#FCCD03] hover:bg-[#f0c200] py-2.5 text-sm font-bold text-[#00026E] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="mti-cta-sheen w-full rounded-lg bg-[#FCCD03] hover:bg-[#f0c200] py-2.5 text-sm font-bold text-[#00026E] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              <Send className="h-4 w-4" />
-              <span>{submitting ? 'Sending...' : firebaseUser ? 'Send Support Message' : 'Sign In to Message'}</span>
+              {submitting ? <InlineSpinner size="sm" tone="navy" /> : <Send className="h-4 w-4" />}
+              <span>{submitting ? 'Sending Message...' : firebaseUser ? 'Send Support Message' : 'Sign In to Message'}</span>
             </button>
           </form>
         </div>

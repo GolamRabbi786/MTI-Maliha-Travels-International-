@@ -111,12 +111,18 @@
         "currency": { "type": "string", "maxLength": 8 },
         "provider": { "type": "string", "maxLength": 60 },
         "externalRef": { "type": "string", "maxLength": 120 },
+        "reservationPnr": { "type": "string", "maxLength": 40 },
+        "airlinePnr": { "type": "string", "maxLength": 40 },
+        "ticketNumber": { "type": "string", "maxLength": 120 },
+        "ticketDeliveryStatus": { "type": "string", "enum": ["pending", "issued", "delivered"] },
+        "ticketDeliveredAt": { "type": "string", "maxLength": 40 },
         "promoCode": { "type": "string", "maxLength": 40 },
         "paymentMethod": { "type": "string", "maxLength": 60 },
         "addonsSummary": { "type": "string", "maxLength": 240 },
         "status": { "type": "string", "enum": ["pending", "confirmed", "checked_in", "completed", "cancelled"] },
         "paymentStatus": { "type": "string", "enum": ["unpaid", "paid", "refunded"] },
         "notes": { "type": "string", "maxLength": 500 },
+        "itineraryMeta": { "type": "string", "maxLength": 2400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -319,6 +325,10 @@
         "storyTitle": { "type": "string", "maxLength": 120 },
         "storySubtitle": { "type": "string", "maxLength": 300 },
         "enableFlights": { "type": "boolean" },
+        "enableMultiCityFlights": { "type": "boolean" },
+        "multiCityMaxLegs": { "type": "integer" },
+        "enableGdsClassMatrix": { "type": "boolean" },
+        "gdsDefaultSortOrder": { "type": "string", "enum": ["lowest_first", "cabin_order"] },
         "enableHotels": { "type": "boolean" },
         "enableTours": { "type": "boolean" },
         "enableVisa": { "type": "boolean" },
@@ -359,6 +369,23 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorUid", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Admin-provisioned pre-approved role invitation granting staff or manager access on Google/Email sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "email", "maxLength": 200 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["staff", "manager"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "displayName", "role", "active", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -413,6 +440,10 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable administrative activity audit trail."
+    },
+    "/staff_invites/{emailKey}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Admin-only invitations allowing designated staff or manager accounts to activate automatically upon login."
     }
   }
 }

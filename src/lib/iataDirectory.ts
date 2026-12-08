@@ -2,11 +2,13 @@ import type { AirportLocation } from './types.ts';
 
 export interface IataAirline {
   code: string;
+  prefix3?: string;
   icao: string;
   name: string;
   country: string;
   countryCode: string;
   alliance?: 'Star Alliance' | 'oneworld' | 'SkyTeam' | 'Independent';
+  iataMember?: boolean;
 }
 
 export interface IataAirportEntry extends AirportLocation {
@@ -22,6 +24,32 @@ export interface HotelDestinationEntry {
   airportCode: string;
   popularAreas: string;
   region: 'Bangladesh' | 'Middle East' | 'South Asia' | 'Asia Pacific' | 'Europe' | 'Americas' | 'Africa';
+}
+
+const COUNTRY_SEARCH_ALIASES: Record<string, string[]> = {
+  'türkiye': ['turkey', 'turkiye'],
+  'turkey': ['türkiye', 'turkiye'],
+  'chinese taipei': ['taiwan', 'roc'],
+  'taiwan': ['chinese taipei', 'roc'],
+  'hong kong (sar)': ['hong kong', 'hk'],
+  'hong kong': ['hong kong (sar)', 'hk'],
+  'macao (sar)': ['macau', 'macao'],
+  'viet nam': ['vietnam'],
+  'vietnam': ['viet nam'],
+  'czechia': ['czech republic'],
+  'czech republic': ['czechia'],
+  'united arab emirates': ['uae', 'dubai', 'abu dhabi'],
+  'united kingdom': ['uk', 'britain', 'england', 'great britain'],
+  'united states': ['usa', 'us', 'america'],
+  'south korea': ['korea', 'republic of korea'],
+  'north korea': ['dprk'],
+  'russia': ['russian federation'],
+};
+
+function getCountrySearchVariants(country: string): string[] {
+  const lower = (country || '').toLowerCase();
+  const aliases = COUNTRY_SEARCH_ALIASES[lower] || [];
+  return [lower, ...aliases];
 }
 
 export function countryCodeToFlag(countryCode: string): string {
@@ -48,240 +76,599 @@ export function getAirlineLogoPaths(code: string): { local: string; cdnPrimary: 
   };
 }
 
+// Complete Official IATA Member Airlines Registry (386 IATA Members) + Domestic/Partner LCC Carriers
 export const IATA_AIRLINES: IataAirline[] = [
-  // Bangladesh
-  { code: 'BG', icao: 'BBC', name: 'Biman Bangladesh Airlines', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent' },
-  { code: 'BS', icao: 'UBG', name: 'US-Bangla Airlines', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent' },
-  { code: 'VQ', icao: 'NVQ', name: 'NOVOAIR', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent' },
-  { code: '2A', icao: 'AST', name: 'Air Astra', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent' },
-
-  // Middle East
-  { code: 'EK', icao: 'UAE', name: 'Emirates', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent' },
-  { code: 'QR', icao: 'QTR', name: 'Qatar Airways', country: 'Qatar', countryCode: 'QA', alliance: 'oneworld' },
-  { code: 'EY', icao: 'ETD', name: 'Etihad Airways', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent' },
-  { code: 'SV', icao: 'SVA', name: 'Saudia (Saudi Arabian Airlines)', country: 'Saudi Arabia', countryCode: 'SA', alliance: 'SkyTeam' },
-  { code: 'XY', icao: 'KNE', name: 'flynas', country: 'Saudi Arabia', countryCode: 'SA', alliance: 'Independent' },
-  { code: 'FZ', icao: 'FDB', name: 'flydubai', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent' },
-  { code: 'G9', icao: 'ABY', name: 'Air Arabia', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent' },
-  { code: '3L', icao: 'ADY', name: 'Air Arabia Abu Dhabi', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent' },
-  { code: 'WY', icao: 'OMA', name: 'Oman Air', country: 'Oman', countryCode: 'OM', alliance: 'oneworld' },
-  { code: 'OV', icao: 'OMS', name: 'SalamAir', country: 'Oman', countryCode: 'OM', alliance: 'Independent' },
-  { code: 'GF', icao: 'GFA', name: 'Gulf Air', country: 'Bahrain', countryCode: 'BH', alliance: 'Independent' },
-  { code: 'KU', icao: 'KAC', name: 'Kuwait Airways', country: 'Kuwait', countryCode: 'KW', alliance: 'Independent' },
-  { code: 'J9', icao: 'JZR', name: 'Jazeera Airways', country: 'Kuwait', countryCode: 'KW', alliance: 'Independent' },
-  { code: 'RJ', icao: 'RJA', name: 'Royal Jordanian', country: 'Jordan', countryCode: 'JO', alliance: 'oneworld' },
-  { code: 'ME', icao: 'MEA', name: 'Middle East Airlines', country: 'Lebanon', countryCode: 'LB', alliance: 'SkyTeam' },
-
-  // South Asia
-  { code: 'AI', icao: 'AIC', name: 'Air India', country: 'India', countryCode: 'IN', alliance: 'Star Alliance' },
-  { code: '6E', icao: 'IGO', name: 'IndiGo', country: 'India', countryCode: 'IN', alliance: 'Independent' },
-  { code: 'UK', icao: 'VTI', name: 'Vistara / Air India Group', country: 'India', countryCode: 'IN', alliance: 'Star Alliance' },
-  { code: 'SG', icao: 'SEJ', name: 'SpiceJet', country: 'India', countryCode: 'IN', alliance: 'Independent' },
-  { code: 'IX', icao: 'AXB', name: 'Air India Express', country: 'India', countryCode: 'IN', alliance: 'Independent' },
-  { code: 'UL', icao: 'ALK', name: 'SriLankan Airlines', country: 'Sri Lanka', countryCode: 'LK', alliance: 'oneworld' },
-  { code: 'PK', icao: 'PIA', name: 'Pakistan International Airlines', country: 'Pakistan', countryCode: 'PK', alliance: 'Independent' },
-  { code: 'PA', icao: 'ABQ', name: 'airblue', country: 'Pakistan', countryCode: 'PK', alliance: 'Independent' },
-
-  // Southeast & East Asia
-  { code: 'SQ', icao: 'SIA', name: 'Singapore Airlines', country: 'Singapore', countryCode: 'SG', alliance: 'Star Alliance' },
-  { code: 'TR', icao: 'TGW', name: 'Scoot', country: 'Singapore', countryCode: 'SG', alliance: 'Independent' },
-  { code: 'MH', icao: 'MAS', name: 'Malaysia Airlines', country: 'Malaysia', countryCode: 'MY', alliance: 'oneworld' },
-  { code: 'OD', icao: 'MXD', name: 'Batik Air Malaysia', country: 'Malaysia', countryCode: 'MY', alliance: 'Independent' },
-  { code: 'AK', icao: 'AXM', name: 'AirAsia', country: 'Malaysia', countryCode: 'MY', alliance: 'Independent' },
-  { code: 'TG', icao: 'THA', name: 'Thai Airways International', country: 'Thailand', countryCode: 'TH', alliance: 'Star Alliance' },
-  { code: 'FD', icao: 'AIQ', name: 'Thai AirAsia', country: 'Thailand', countryCode: 'TH', alliance: 'Independent' },
-  { code: 'PG', icao: 'BKP', name: 'Bangkok Airways', country: 'Thailand', countryCode: 'TH', alliance: 'Independent' },
-  { code: 'SL', icao: 'TLM', name: 'Thai Lion Air', country: 'Thailand', countryCode: 'TH', alliance: 'Independent' },
-  { code: 'CZ', icao: 'CSN', name: 'China Southern Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent' },
-  { code: 'MU', icao: 'CES', name: 'China Eastern Airlines', country: 'China', countryCode: 'CN', alliance: 'SkyTeam' },
-  { code: 'CA', icao: 'CCA', name: 'Air China', country: 'China', countryCode: 'CN', alliance: 'Star Alliance' },
-  { code: 'HU', icao: 'CHH', name: 'Hainan Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent' },
-  { code: 'CX', icao: 'CPA', name: 'Cathay Pacific', country: 'Hong Kong', countryCode: 'HK', alliance: 'oneworld' },
-  { code: 'HX', icao: 'CRK', name: 'Hong Kong Airlines', country: 'Hong Kong', countryCode: 'HK', alliance: 'Independent' },
-  { code: 'JL', icao: 'JAL', name: 'Japan Airlines', country: 'Japan', countryCode: 'JP', alliance: 'oneworld' },
-  { code: 'NH', icao: 'ANA', name: 'All Nippon Airways (ANA)', country: 'Japan', countryCode: 'JP', alliance: 'Star Alliance' },
-  { code: 'KE', icao: 'KAL', name: 'Korean Air', country: 'South Korea', countryCode: 'KR', alliance: 'SkyTeam' },
-  { code: 'OZ', icao: 'AAR', name: 'Asiana Airlines', country: 'South Korea', countryCode: 'KR', alliance: 'Star Alliance' },
-  { code: 'BR', icao: 'EVA', name: 'EVA Air', country: 'Taiwan', countryCode: 'TW', alliance: 'Star Alliance' },
-  { code: 'CI', icao: 'CAL', name: 'China Airlines', country: 'Taiwan', countryCode: 'TW', alliance: 'SkyTeam' },
-  { code: 'VN', icao: 'HVN', name: 'Vietnam Airlines', country: 'Vietnam', countryCode: 'VN', alliance: 'SkyTeam' },
-  { code: 'VJ', icao: 'VJC', name: 'VietJet Air', country: 'Vietnam', countryCode: 'VN', alliance: 'Independent' },
-  { code: 'PR', icao: 'PAL', name: 'Philippine Airlines', country: 'Philippines', countryCode: 'PH', alliance: 'Independent' },
-  { code: 'GA', icao: 'GIA', name: 'Garuda Indonesia', country: 'Indonesia', countryCode: 'ID', alliance: 'SkyTeam' },
-  { code: 'ID', icao: 'BTK', name: 'Batik Air', country: 'Indonesia', countryCode: 'ID', alliance: 'Independent' },
-  { code: 'BI', icao: 'RBA', name: 'Royal Brunei Airlines', country: 'Brunei', countryCode: 'BN', alliance: 'Independent' },
-  { code: 'KC', icao: 'KZR', name: 'Air Astana', country: 'Kazakhstan', countryCode: 'KZ', alliance: 'Independent' },
-  { code: 'HY', icao: 'UZB', name: 'Uzbekistan Airways', country: 'Uzbekistan', countryCode: 'UZ', alliance: 'Independent' },
-
-  // Europe
-  { code: 'TK', icao: 'THY', name: 'Turkish Airlines', country: 'Turkey', countryCode: 'TR', alliance: 'Star Alliance' },
-  { code: 'PC', icao: 'PGT', name: 'Pegasus Airlines', country: 'Turkey', countryCode: 'TR', alliance: 'Independent' },
-  { code: 'BA', icao: 'BAW', name: 'British Airways', country: 'United Kingdom', countryCode: 'GB', alliance: 'oneworld' },
-  { code: 'VS', icao: 'VIR', name: 'Virgin Atlantic', country: 'United Kingdom', countryCode: 'GB', alliance: 'SkyTeam' },
-  { code: 'LH', icao: 'DLH', name: 'Lufthansa', country: 'Germany', countryCode: 'DE', alliance: 'Star Alliance' },
-  { code: 'LX', icao: 'SWR', name: 'SWISS International Air Lines', country: 'Switzerland', countryCode: 'CH', alliance: 'Star Alliance' },
-  { code: 'OS', icao: 'AUA', name: 'Austrian Airlines', country: 'Austria', countryCode: 'AT', alliance: 'Star Alliance' },
-  { code: 'AF', icao: 'AFR', name: 'Air France', country: 'France', countryCode: 'FR', alliance: 'SkyTeam' },
-  { code: 'KL', icao: 'KLM', name: 'KLM Royal Dutch Airlines', country: 'Netherlands', countryCode: 'NL', alliance: 'SkyTeam' },
-  { code: 'AZ', icao: 'ITY', name: 'ITA Airways', country: 'Italy', countryCode: 'IT', alliance: 'SkyTeam' },
-  { code: 'IB', icao: 'IBE', name: 'Iberia', country: 'Spain', countryCode: 'ES', alliance: 'oneworld' },
-  { code: 'AY', icao: 'FIN', name: 'Finnair', country: 'Finland', countryCode: 'FI', alliance: 'oneworld' },
-  { code: 'SK', icao: 'SAS', name: 'Scandinavian Airlines (SAS)', country: 'Sweden', countryCode: 'SE', alliance: 'SkyTeam' },
-  { code: 'TP', icao: 'TAP', name: 'TAP Air Portugal', country: 'Portugal', countryCode: 'PT', alliance: 'Star Alliance' },
-  { code: 'LO', icao: 'LOT', name: 'LOT Polish Airlines', country: 'Poland', countryCode: 'PL', alliance: 'Star Alliance' },
-  { code: 'SN', icao: 'BEL', name: 'Brussels Airlines', country: 'Belgium', countryCode: 'BE', alliance: 'Star Alliance' },
-  { code: 'EI', icao: 'EIN', name: 'Aer Lingus', country: 'Ireland', countryCode: 'IE', alliance: 'Independent' },
-  { code: 'FI', icao: 'ICE', name: 'Icelandair', country: 'Iceland', countryCode: 'IS', alliance: 'Independent' },
-  { code: 'FR', icao: 'RYR', name: 'Ryanair', country: 'Ireland', countryCode: 'IE', alliance: 'Independent' },
-  { code: 'U2', icao: 'EZY', name: 'easyJet', country: 'United Kingdom', countryCode: 'GB', alliance: 'Independent' },
-  { code: 'W6', icao: 'WZZ', name: 'Wizz Air', country: 'Hungary', countryCode: 'HU', alliance: 'Independent' },
-  { code: 'SU', icao: 'AFL', name: 'Aeroflot', country: 'Russia', countryCode: 'RU', alliance: 'Independent' },
-  { code: 'B2', icao: 'BRU', name: 'Belavia', country: 'Belarus', countryCode: 'BY', alliance: 'Independent' },
-
-  // Americas
-  { code: 'AA', icao: 'AAL', name: 'American Airlines', country: 'United States', countryCode: 'US', alliance: 'oneworld' },
-  { code: 'DL', icao: 'DAL', name: 'Delta Air Lines', country: 'United States', countryCode: 'US', alliance: 'SkyTeam' },
-  { code: 'UA', icao: 'UAL', name: 'United Airlines', country: 'United States', countryCode: 'US', alliance: 'Star Alliance' },
-  { code: 'AC', icao: 'ACA', name: 'Air Canada', country: 'Canada', countryCode: 'CA', alliance: 'Star Alliance' },
-  { code: 'WS', icao: 'WJA', name: 'WestJet', country: 'Canada', countryCode: 'CA', alliance: 'Independent' },
-  { code: 'AM', icao: 'AMX', name: 'Aeromexico', country: 'Mexico', countryCode: 'MX', alliance: 'SkyTeam' },
-  { code: 'LA', icao: 'LAN', name: 'LATAM Airlines', country: 'Chile', countryCode: 'CL', alliance: 'Independent' },
-  { code: 'AV', icao: 'AVA', name: 'Avianca', country: 'Colombia', countryCode: 'CO', alliance: 'Star Alliance' },
-  { code: 'CM', icao: 'CMP', name: 'Copa Airlines', country: 'Panama', countryCode: 'PA', alliance: 'Star Alliance' },
-
-  // Africa & Oceania
-  { code: 'ET', icao: 'ETH', name: 'Ethiopian Airlines', country: 'Ethiopia', countryCode: 'ET', alliance: 'Star Alliance' },
-  { code: 'MS', icao: 'MSR', name: 'EgyptAir', country: 'Egypt', countryCode: 'EG', alliance: 'Star Alliance' },
-  { code: 'KQ', icao: 'KQA', name: 'Kenya Airways', country: 'Kenya', countryCode: 'KE', alliance: 'SkyTeam' },
-  { code: 'SA', icao: 'SAA', name: 'South African Airways', country: 'South Africa', countryCode: 'ZA', alliance: 'Star Alliance' },
-  { code: 'AT', icao: 'RAM', name: 'Royal Air Maroc', country: 'Morocco', countryCode: 'MA', alliance: 'oneworld' },
-  { code: 'QF', icao: 'QFA', name: 'Qantas', country: 'Australia', countryCode: 'AU', alliance: 'oneworld' },
-  { code: 'VA', icao: 'VOZ', name: 'Virgin Australia', country: 'Australia', countryCode: 'AU', alliance: 'Independent' },
-  { code: 'NZ', icao: 'ANZ', name: 'Air New Zealand', country: 'New Zealand', countryCode: 'NZ', alliance: 'Star Alliance' },
-  { code: 'FJ', icao: 'FJI', name: 'Fiji Airways', country: 'Fiji', countryCode: 'FJ', alliance: 'oneworld' },
+  { code: 'BG', prefix3: '997', icao: 'BBC', name: 'Biman Bangladesh Airlines', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent', iataMember: true },
+  { code: 'BS', prefix3: '779', icao: 'UBG', name: 'US-Bangla Airlines', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent', iataMember: true },
+  { code: 'VQ', icao: 'NVQ', name: 'NOVOAIR', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent', iataMember: false },
+  { code: '2A', prefix3: '610', icao: 'AWA', name: 'Air Astra', country: 'Bangladesh', countryCode: 'BD', alliance: 'Independent', iataMember: true },
+  { code: 'EK', prefix3: '176', icao: 'UAE', name: 'Emirates', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent', iataMember: true },
+  { code: 'QR', prefix3: '157', icao: 'QTR', name: 'Qatar Airways', country: 'Qatar', countryCode: 'QA', alliance: 'oneworld', iataMember: true },
+  { code: 'EY', prefix3: '607', icao: 'ETD', name: 'Etihad Airways', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent', iataMember: true },
+  { code: 'SV', prefix3: '065', icao: 'SVA', name: 'Saudi Arabian Airlines', country: 'Saudi Arabia', countryCode: 'SA', alliance: 'SkyTeam', iataMember: true },
+  { code: 'SQ', prefix3: '618', icao: 'SIA', name: 'Singapore Airlines', country: 'Singapore', countryCode: 'SG', alliance: 'Star Alliance', iataMember: true },
+  { code: 'TK', prefix3: '235', icao: 'THY', name: 'Turkish Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Star Alliance', iataMember: true },
+  { code: 'MH', prefix3: '232', icao: 'MAS', name: 'Malaysia Airlines', country: 'Malaysia', countryCode: 'MY', alliance: 'oneworld', iataMember: true },
+  { code: 'TG', prefix3: '217', icao: 'THA', name: 'Thai Airways International', country: 'Thailand', countryCode: 'TH', alliance: 'Star Alliance', iataMember: true },
+  { code: 'BA', prefix3: '125', icao: 'BAW', name: 'British Airways', country: 'United Kingdom', countryCode: 'GB', alliance: 'oneworld', iataMember: true },
+  { code: 'LH', prefix3: '220', icao: 'DLH', name: 'Lufthansa', country: 'Germany', countryCode: 'DE', alliance: 'Star Alliance', iataMember: true },
+  { code: 'AF', prefix3: '057', icao: 'AFR', name: 'Air France', country: 'France', countryCode: 'FR', alliance: 'SkyTeam', iataMember: true },
+  { code: 'KL', prefix3: '074', icao: 'KLM', name: 'KLM', country: 'Netherlands', countryCode: 'NL', alliance: 'SkyTeam', iataMember: true },
+  { code: 'AA', prefix3: '001', icao: 'AAL', name: 'American Airlines', country: 'United States', countryCode: 'US', alliance: 'oneworld', iataMember: true },
+  { code: 'DL', prefix3: '006', icao: 'DAL', name: 'Delta Air Lines', country: 'United States', countryCode: 'US', alliance: 'SkyTeam', iataMember: true },
+  { code: 'UA', prefix3: '016', icao: 'UAL', name: 'United Airlines', country: 'United States', countryCode: 'US', alliance: 'Star Alliance', iataMember: true },
+  { code: 'AI', prefix3: '098', icao: 'AIC', name: 'Air India', country: 'India', countryCode: 'IN', alliance: 'Star Alliance', iataMember: true },
+  { code: '6E', prefix3: '312', icao: 'IGO', name: 'IndiGo', country: 'India', countryCode: 'IN', alliance: 'Independent', iataMember: true },
+  { code: 'UL', prefix3: '603', icao: 'ALK', name: 'SriLankan Airlines', country: 'Sri Lanka', countryCode: 'LK', alliance: 'oneworld', iataMember: true },
+  { code: 'CX', prefix3: '160', icao: 'CPA', name: 'Cathay Pacific', country: 'Hong Kong (SAR)', countryCode: 'HK', alliance: 'oneworld', iataMember: true },
+  { code: 'JL', prefix3: '131', icao: 'JAL', name: 'Japan Airlines', country: 'Japan', countryCode: 'JP', alliance: 'oneworld', iataMember: true },
+  { code: 'NH', prefix3: '205', icao: 'ANA', name: 'ANA', country: 'Japan', countryCode: 'JP', alliance: 'Star Alliance', iataMember: true },
+  { code: 'KE', prefix3: '180', icao: 'KAL', name: 'Korean Air', country: 'South Korea', countryCode: 'KR', alliance: 'SkyTeam', iataMember: true },
+  { code: 'QF', prefix3: '081', icao: 'QFA', name: 'Qantas', country: 'Australia', countryCode: 'AU', alliance: 'oneworld', iataMember: true },
+  { code: 'RQ', prefix3: '384', icao: 'KMF', name: 'Kam Air', country: 'Afghanistan', countryCode: 'AF', alliance: 'Independent', iataMember: true },
+  { code: 'AH', prefix3: '124', icao: 'DAH', name: 'Air Algérie', country: 'Algeria', countryCode: 'DZ', alliance: 'Independent', iataMember: true },
+  { code: 'SF', prefix3: '515', icao: 'DTH', name: 'Domestic Airlines', country: 'Algeria', countryCode: 'DZ', alliance: 'Independent', iataMember: true },
+  { code: 'DT', prefix3: '118', icao: 'DTA', name: 'TAAG Angola Airlines', country: 'Angola', countryCode: 'AO', alliance: 'Independent', iataMember: true },
+  { code: 'AR', prefix3: '044', icao: 'ARG', name: 'Aerolineas Argentinas', country: 'Argentina', countryCode: 'AR', alliance: 'SkyTeam', iataMember: true },
+  { code: 'WJ', prefix3: '974', icao: 'JES', name: 'JetSMART Argentina', country: 'Argentina', countryCode: 'AR', alliance: 'Independent', iataMember: true },
+  { code: 'FC', prefix3: '441', icao: 'FC', name: 'Link Airways', country: 'Australia', countryCode: 'AU', alliance: 'Independent', iataMember: true },
+  { code: 'ON', prefix3: '123', icao: 'RON', name: 'Nauru Airlines', country: 'Australia', countryCode: 'AU', alliance: 'Independent', iataMember: true },
+  { code: 'VA', prefix3: '795', icao: 'VAU', name: 'Virgin Australia', country: 'Australia', countryCode: 'AU', alliance: 'Independent', iataMember: true },
+  { code: 'OS', prefix3: '257', icao: 'AUA', name: 'Austrian', country: 'Austria', countryCode: 'AT', alliance: 'Star Alliance', iataMember: true },
+  { code: 'J2', prefix3: '771', icao: 'AHY', name: 'Azerbaijan Airlines', country: 'Azerbaijan', countryCode: 'AZ', alliance: 'Independent', iataMember: true },
+  { code: '7L', prefix3: '501', icao: 'AZG', name: 'Silk Way West Airlines', country: 'Azerbaijan', countryCode: 'AZ', alliance: 'Independent', iataMember: true },
+  { code: 'UP', prefix3: '111', icao: 'BHS', name: 'Bahamasair', country: 'Bahamas', countryCode: 'BS', alliance: 'Independent', iataMember: true },
+  { code: 'ES*', prefix3: '155', icao: 'DHX', name: 'DHL Air (Bahrain)', country: 'Bahrain', countryCode: 'BH', alliance: 'Independent', iataMember: true },
+  { code: 'GF', prefix3: '072', icao: 'GFA', name: 'Gulf Air', country: 'Bahrain', countryCode: 'BH', alliance: 'Independent', iataMember: true },
+  { code: 'B2', icao: 'BRU', name: 'Belavia Belarusian Airlines', country: 'Belarus', countryCode: 'BY', alliance: 'Independent', iataMember: true },
+  { code: '3V', prefix3: '756', icao: 'TAY', name: 'ASL Airlines Belgium', country: 'Belgium', countryCode: 'BE', alliance: 'Independent', iataMember: true },
+  { code: 'SN', prefix3: '082', icao: 'BEL', name: 'Brussels Airlines', country: 'Belgium', countryCode: 'BE', alliance: 'Star Alliance', iataMember: true },
+  { code: 'X7', prefix3: '744', icao: 'CHG', name: 'Challenge Airlines (BE)', country: 'Belgium', countryCode: 'BE', alliance: 'Independent', iataMember: true },
+  { code: 'KB', prefix3: '787', icao: 'DRK', name: 'Drukair - Royal Bhutan Airlines', country: 'Bhutan', countryCode: 'BT', alliance: 'Independent', iataMember: true },
+  { code: 'OB', prefix3: '930', icao: 'BOV', name: 'BoA Boliviana de Aviacion', country: 'Bolivia', countryCode: 'BO', alliance: 'Independent', iataMember: true },
+  { code: 'BP', prefix3: '636', icao: 'BOT', name: 'Air Botswana', country: 'Botswana', countryCode: 'BW', alliance: 'Independent', iataMember: true },
+  { code: 'AD', prefix3: '577', icao: 'AZU', name: 'Azul Brazilian Airlines', country: 'Brazil', countryCode: 'BR', alliance: 'Independent', iataMember: true },
+  { code: 'G3', prefix3: '127', icao: 'GLO', name: 'GOL Linhas Aereas', country: 'Brazil', countryCode: 'BR', alliance: 'Independent', iataMember: true },
+  { code: 'JJ', prefix3: '957', icao: 'TAM', name: 'LATAM Airlines Brasil', country: 'Brazil', countryCode: 'BR', alliance: 'Independent', iataMember: true },
+  { code: 'M3', prefix3: '549', icao: 'LTG', name: 'LATAM Cargo Brasil', country: 'Brazil', countryCode: 'BR', alliance: 'Independent', iataMember: true },
+  { code: 'BI', prefix3: '672', icao: 'RBA', name: 'Royal Brunei', country: 'Brunei', countryCode: 'BN', alliance: 'Independent', iataMember: true },
+  { code: 'FB', prefix3: '623', icao: 'LZB', name: 'Bulgaria Air', country: 'Bulgaria', countryCode: 'BG', alliance: 'Independent', iataMember: true },
+  { code: '3E', icao: 'EAF', name: 'Electra Airways', country: 'Bulgaria', countryCode: 'BG', alliance: 'Independent', iataMember: true },
+  { code: 'F6*', icao: 'VAW', name: 'Fly2Sky', country: 'Bulgaria', countryCode: 'BG', alliance: 'Independent', iataMember: true },
+  { code: 'K6', prefix3: '188', icao: 'KHV', name: 'Air Cambodia', country: 'Cambodia', countryCode: 'KH', alliance: 'Independent', iataMember: true },
+  { code: 'KR', prefix3: '733', icao: 'KME', name: 'Cambodia Airways', country: 'Cambodia', countryCode: 'KH', alliance: 'Independent', iataMember: true },
+  { code: 'QC', prefix3: '040', icao: 'CRC', name: 'Camair-Co', country: 'Cameroon', countryCode: 'CM', alliance: 'Independent', iataMember: true },
+  { code: 'AC', prefix3: '014', icao: 'ACA', name: 'Air Canada', country: 'Canada', countryCode: 'CA', alliance: 'Star Alliance', iataMember: true },
+  { code: 'TS', prefix3: '649', icao: 'TSC', name: 'Air Transat', country: 'Canada', countryCode: 'CA', alliance: 'Independent', iataMember: true },
+  { code: 'W8', prefix3: '489', icao: 'CJT', name: 'Cargojet Airways', country: 'Canada', countryCode: 'CA', alliance: 'Independent', iataMember: true },
+  { code: 'PD', prefix3: '451', icao: 'POE', name: 'Porter Airlines', country: 'Canada', countryCode: 'CA', alliance: 'Independent', iataMember: true },
+  { code: 'WS', prefix3: '838', icao: 'WJA', name: 'WestJet', country: 'Canada', countryCode: 'CA', alliance: 'Independent', iataMember: true },
+  { code: 'JA', prefix3: '973', icao: 'JAT', name: 'JetSMART Chile', country: 'Chile', countryCode: 'CL', alliance: 'Independent', iataMember: true },
+  { code: 'LA', prefix3: '045', icao: 'LAN', name: 'LATAM Airlines Group', country: 'Chile', countryCode: 'CL', alliance: 'Independent', iataMember: true },
+  { code: 'UC', prefix3: '145', icao: 'LCO', name: 'LATAM Cargo Chile', country: 'Chile', countryCode: 'CL', alliance: 'Independent', iataMember: true },
+  { code: 'H2', prefix3: '605', icao: 'SKU', name: 'SKY Airline', country: 'Chile', countryCode: 'CL', alliance: 'Independent', iataMember: true },
+  { code: '9H', prefix3: '856', icao: 'CGN', name: 'Air Changan', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'CA', prefix3: '999', icao: 'CCA', name: 'Air China', country: 'China', countryCode: 'CN', alliance: 'Star Alliance', iataMember: true },
+  { code: 'GT', prefix3: '730', icao: 'CGH', name: 'Air Guilin', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'JD', prefix3: '898', icao: 'CBJ', name: 'Capital Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'EU', prefix3: '811', icao: 'UEA', name: 'Chengdu Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'CK', prefix3: '112', icao: 'CKK', name: 'China Cargo Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'MU', prefix3: '781', icao: 'CES', name: 'China Eastern', country: 'China', countryCode: 'CN', alliance: 'SkyTeam', iataMember: true },
+  { code: 'G5', prefix3: '987', icao: 'HXA', name: 'China Express Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'CF', prefix3: '804', icao: 'CYZ', name: 'China Postal Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'CZ', prefix3: '784', icao: 'CSN', name: 'China Southern Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'KN', prefix3: '822', icao: 'CUA', name: 'China United Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'FU', prefix3: '666', icao: 'FZA', name: 'Fuzhou Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'GX', prefix3: '872', icao: 'CBG', name: 'GX Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'HU', prefix3: '880', icao: 'CHH', name: 'Hainan Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'NS', prefix3: '836', icao: 'HBH', name: 'Hebei Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'JG', prefix3: '619', icao: 'JDL', name: 'JD Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'HO', prefix3: '018', icao: 'DKH', name: 'Juneyao Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'KY', prefix3: '833', icao: 'KNA', name: 'Kunming Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'GJ', prefix3: '891', icao: 'CDC', name: 'Loong Air', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: '8L', prefix3: '859', icao: 'LKE', name: 'Lucky Air', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'BK', prefix3: '866', icao: 'OKA', name: 'Okay Airways', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'QW', prefix3: '912', icao: 'QDA', name: 'Qingdao Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'DR', prefix3: '299', icao: 'RLH', name: 'Ruili Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'O3', prefix3: '921', icao: 'CSS', name: 'SF Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'SC', prefix3: '324', icao: 'CDG', name: 'Shandong Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'FM', prefix3: '774', icao: 'CSH', name: 'Shanghai Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'ZH', prefix3: '479', icao: 'CSZ', name: 'Shenzhen Airlines', country: 'China', countryCode: 'CN', alliance: 'Star Alliance', iataMember: true },
+  { code: '3U', prefix3: '876', icao: 'CSC', name: 'Sichuan Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'Y8', prefix3: '871', icao: 'YZR', name: 'Suparna Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'GS', prefix3: '826', icao: 'GCR', name: 'Tianjin Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'UQ', prefix3: '886', icao: 'CUH', name: 'Urumqi Air', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'PN', prefix3: '847', icao: 'CHB', name: 'West Air', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'MF', prefix3: '731', icao: 'CXA', name: 'Xiamen Airlines', country: 'China', countryCode: 'CN', alliance: 'SkyTeam', iataMember: true },
+  { code: 'TV', prefix3: '088', icao: 'TBA', name: 'Xizang Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'YG', prefix3: '860', icao: 'HYT', name: 'YTO Cargo Airlines', country: 'China', countryCode: 'CN', alliance: 'Independent', iataMember: true },
+  { code: 'CI', prefix3: '297', icao: 'CAL', name: 'China Airlines', country: 'Chinese Taipei', countryCode: 'TW', alliance: 'SkyTeam', iataMember: true },
+  { code: 'BR', prefix3: '695', icao: 'EVA', name: 'EVA Air', country: 'Chinese Taipei', countryCode: 'TW', alliance: 'Star Alliance', iataMember: true },
+  { code: 'AE', prefix3: '803', icao: 'MDA', name: 'Mandarin Airlines', country: 'Chinese Taipei', countryCode: 'TW', alliance: 'Independent', iataMember: true },
+  { code: 'JX', prefix3: '189', icao: 'SJX', name: 'STARLUX Airlines', country: 'Chinese Taipei', countryCode: 'TW', alliance: 'Independent', iataMember: true },
+  { code: 'B7', prefix3: '525', icao: 'UIA', name: 'UNI AIR', country: 'Chinese Taipei', countryCode: 'TW', alliance: 'Independent', iataMember: true },
+  { code: 'P5', icao: 'RPB', name: 'Aero Republica', country: 'Colombia', countryCode: 'CO', alliance: 'Independent', iataMember: true },
+  { code: 'AV', prefix3: '134', icao: 'AVA', name: 'Avianca', country: 'Colombia', countryCode: 'CO', alliance: 'Star Alliance', iataMember: true },
+  { code: 'VE', prefix3: '246', icao: 'EFY', name: 'Clic Air', country: 'Colombia', countryCode: 'CO', alliance: 'Independent', iataMember: true },
+  { code: 'J6', prefix3: '984', icao: 'JEC', name: 'JetSMART Colombia', country: 'Colombia', countryCode: 'CO', alliance: 'Independent', iataMember: true },
+  { code: '4C', prefix3: '035', icao: 'ARE', name: 'LATAM Airlines Colombia', country: 'Colombia', countryCode: 'CO', alliance: 'Independent', iataMember: true },
+  { code: 'LR', prefix3: '133', icao: 'LRC', name: 'Avianca Costa Rica', country: 'Costa Rica', countryCode: 'CR', alliance: 'Independent', iataMember: true },
+  { code: 'OU', prefix3: '831', icao: 'CTN', name: 'Croatia Airlines', country: 'Croatia', countryCode: 'HR', alliance: 'Star Alliance', iataMember: true },
+  { code: 'CU', prefix3: '136', icao: 'CUB', name: 'Cubana', country: 'Cuba', countryCode: 'CU', alliance: 'Independent', iataMember: true },
+  { code: 'CY', prefix3: '078', icao: 'CYP', name: 'Cyprus Airways', country: 'Cyprus', countryCode: 'CY', alliance: 'Independent', iataMember: true },
+  { code: 'U8', prefix3: '034', icao: 'CYF', name: 'TUS Airways', country: 'Cyprus', countryCode: 'CY', alliance: 'Independent', iataMember: true },
+  { code: 'QS', prefix3: '797', icao: 'TVS', name: 'Smartwings', country: 'Czechia', countryCode: 'CZ', alliance: 'Independent', iataMember: true },
+  { code: 'W2', prefix3: '365', icao: 'FXT', name: 'FlexFlight', country: 'Denmark', countryCode: 'DK', alliance: 'Independent', iataMember: true },
+  { code: 'JP*', icao: 'JTD', name: 'Jettime', country: 'Denmark', countryCode: 'DK', alliance: 'Independent', iataMember: true },
+  { code: 'DM', prefix3: '181', icao: 'DWI', name: 'Arajet', country: 'Dominican Republic', countryCode: 'DO', alliance: 'Independent', iataMember: true },
+  { code: '2K', prefix3: '547', icao: 'GLG', name: 'Avianca Ecuador', country: 'Ecuador', countryCode: 'EC', alliance: 'Independent', iataMember: true },
+  { code: 'XL', prefix3: '462', icao: 'LNE', name: 'LATAM Airlines Ecuador', country: 'Ecuador', countryCode: 'EC', alliance: 'Independent', iataMember: true },
+  { code: 'SM', prefix3: '381', icao: 'MSC', name: 'Air Cairo', country: 'Egypt', countryCode: 'EG', alliance: 'Independent', iataMember: true },
+  { code: 'UJ', prefix3: '110', icao: 'LMU', name: 'AlMasria Universal Airlines', country: 'Egypt', countryCode: 'EG', alliance: 'Independent', iataMember: true },
+  { code: 'MS', prefix3: '077', icao: 'MSR', name: 'Egyptair', country: 'Egypt', countryCode: 'EG', alliance: 'Star Alliance', iataMember: true },
+  { code: 'NP', prefix3: '325', icao: 'NIA', name: 'Nile Air', country: 'Egypt', countryCode: 'EG', alliance: 'Independent', iataMember: true },
+  { code: 'UF', prefix3: '505', icao: 'PER', name: 'PAS', country: 'Egypt', countryCode: 'EG', alliance: 'Independent', iataMember: true },
+  { code: '4S', icao: 'RSX', name: 'Red Sea Airlines', country: 'Egypt', countryCode: 'EG', alliance: 'Independent', iataMember: true },
+  { code: 'NE', prefix3: '477', icao: 'NMA', name: 'flyplus Airlines', country: 'Egypt', countryCode: 'EG', alliance: 'Independent', iataMember: true },
+  { code: 'TA', prefix3: '202', icao: 'TAI', name: 'TACA', country: 'El Salvador', countryCode: 'SV', alliance: 'Independent', iataMember: true },
+  { code: 'ET', prefix3: '071', icao: 'ETH', name: 'Ethiopian Airlines', country: 'Ethiopia', countryCode: 'ET', alliance: 'Star Alliance', iataMember: true },
+  { code: 'RC', prefix3: '767', icao: 'FLI', name: 'Atlantic Airways', country: 'Faroe Islands', countryCode: 'FO', alliance: 'Independent', iataMember: true },
+  { code: 'FJ', prefix3: '260', icao: 'FJI', name: 'Fiji Airways', country: 'Fiji', countryCode: 'FJ', alliance: 'oneworld', iataMember: true },
+  { code: 'AY', prefix3: '105', icao: 'FIN', name: 'Finnair', country: 'Finland', countryCode: 'FI', alliance: 'oneworld', iataMember: true },
+  { code: 'N7', icao: 'FCM', name: 'Norra', country: 'Finland', countryCode: 'FI', alliance: 'Independent', iataMember: true },
+  { code: 'GP', prefix3: '275', icao: 'RIV', name: 'APG Airlines', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: '5O', prefix3: '558', icao: 'FPO', name: 'ASL Airlines France', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'UU', prefix3: '760', icao: 'REU', name: 'Air Austral', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'XK', prefix3: '146', icao: 'CCM', name: 'Air Corsica', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: '8R', prefix3: '948', icao: 'AIA', name: 'Amelia', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'CE', prefix3: '980', icao: 'CLG', name: 'Chalair', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'SS', prefix3: '923', icao: 'CRL', name: 'Corsair International', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'BF', prefix3: '396', icao: 'FBU', name: 'French Bee', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'B0', prefix3: '002', icao: 'DJT', name: 'La Compagnie', country: 'France', countryCode: 'FR', alliance: 'Independent', iataMember: true },
+  { code: 'VT', prefix3: '135', icao: 'VTA', name: 'Air Tahiti', country: 'French Polynesia', countryCode: 'PF', alliance: 'Independent', iataMember: true },
+  { code: 'TN', prefix3: '244', icao: 'THT', name: 'Air Tahiti Nui', country: 'French Polynesia', countryCode: 'PF', alliance: 'Independent', iataMember: true },
+  { code: 'J7', prefix3: '277', icao: 'ABS', name: 'FlyGabon', country: 'Gabon', countryCode: 'GA', alliance: 'Independent', iataMember: true },
+  { code: 'D4', prefix3: '330', icao: 'GEL', name: 'Airline GEO SKY', country: 'Georgia', countryCode: 'GE', alliance: 'Independent', iataMember: true },
+  { code: 'A9', prefix3: '606', icao: 'TGZ', name: 'Georgian Airways', country: 'Georgia', countryCode: 'GE', alliance: 'Independent', iataMember: true },
+  { code: 'DE', prefix3: '881', icao: 'CFG', name: 'Condor', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: '4Y', prefix3: '693', icao: 'OCN', name: 'Discover Airlines', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'QY', prefix3: '615', icao: 'BCS', name: 'European Air Transport', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'EW', prefix3: '104', icao: 'EWG', name: 'Eurowings', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'ZQ', prefix3: '944', icao: 'GER', name: 'German Airways', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'HR*', prefix3: '169', icao: 'HHN', name: 'Hahnair', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'LH', prefix3: '020', icao: 'GEC', name: 'Lufthansa Cargo', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'VL', prefix3: '448', icao: 'LHX', name: 'Lufthansa City Airlines', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'CL', prefix3: '683', icao: 'CLH', name: 'Lufthansa CityLine', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'X3', prefix3: '617', icao: 'TUI', name: 'TUIfly', country: 'Germany', countryCode: 'DE', alliance: 'Independent', iataMember: true },
+  { code: 'AW', prefix3: '394', icao: 'AFW', name: 'Africa World Airlines', country: 'Ghana', countryCode: 'GH', alliance: 'Independent', iataMember: true },
+  { code: 'A3', prefix3: '390', icao: 'AEE', name: 'Aegean Airlines', country: 'Greece', countryCode: 'GR', alliance: 'Star Alliance', iataMember: true },
+  { code: 'BZ', prefix3: '404', icao: 'BBG', name: 'Blue Bird Airways', country: 'Greece', countryCode: 'GR', alliance: 'Independent', iataMember: true },
+  { code: 'O8', prefix3: '500', icao: 'MTO', name: 'Marathon Airlines', country: 'Greece', countryCode: 'GR', alliance: 'Independent', iataMember: true },
+  { code: 'OA', prefix3: '050', icao: 'OAL', name: 'Olympic Air', country: 'Greece', countryCode: 'GR', alliance: 'Independent', iataMember: true },
+  { code: 'GQ', prefix3: '633', icao: 'SEH', name: 'Sky express', country: 'Greece', countryCode: 'GR', alliance: 'Independent', iataMember: true },
+  { code: 'GL', prefix3: '631', icao: 'GRL', name: 'Air Greenland', country: 'Greenland', countryCode: 'GL', alliance: 'Independent', iataMember: true },
+  { code: 'TX', prefix3: '427', icao: 'FWI', name: 'Air Caraibes', country: 'Guadeloupe', countryCode: 'GP', alliance: 'Independent', iataMember: true },
+  { code: '5U', prefix3: '411', icao: 'TGU', name: 'TAG Airlines', country: 'Guatemala', countryCode: 'GT', alliance: 'Independent', iataMember: true },
+  { code: 'LD', prefix3: '288', icao: 'AHK', name: 'Air Hong Kong', country: 'Hong Kong (SAR)', countryCode: 'HK', alliance: 'Independent', iataMember: true },
+  { code: 'HB', prefix3: '283', icao: 'HGB', name: 'Greater Bay Airlines', country: 'Hong Kong (SAR)', countryCode: 'HK', alliance: 'Independent', iataMember: true },
+  { code: 'RH', prefix3: '828', icao: 'HKC', name: 'Hong Kong Air Cargo', country: 'Hong Kong (SAR)', countryCode: 'HK', alliance: 'Independent', iataMember: true },
+  { code: 'HX', prefix3: '851', icao: 'CRK', name: 'Hong Kong Airlines', country: 'Hong Kong (SAR)', countryCode: 'HK', alliance: 'Independent', iataMember: true },
+  { code: 'UO', prefix3: '128', icao: 'HKE', name: 'Hong Kong Express Airways', country: 'Hong Kong (SAR)', countryCode: 'HK', alliance: 'Independent', iataMember: true },
+  { code: 'W6', icao: 'WZZ', name: 'Wizz Air', country: 'Hungary', countryCode: 'HU', alliance: 'Independent', iataMember: false },
+  { code: 'CC', prefix3: '318', icao: 'ABD', name: 'Air Atlanta Icelandic', country: 'Iceland', countryCode: 'IS', alliance: 'Independent', iataMember: true },
+  { code: 'FI', prefix3: '108', icao: 'ICE', name: 'Icelandair', country: 'Iceland', countryCode: 'IS', alliance: 'Independent', iataMember: true },
+  { code: 'IX', prefix3: '236', icao: 'AXB', name: 'Air India Express', country: 'India', countryCode: 'IN', alliance: 'Independent', iataMember: true },
+  { code: 'QP', prefix3: '516', icao: 'AKJ', name: 'Akasa Air', country: 'India', countryCode: 'IN', alliance: 'Independent', iataMember: true },
+  { code: 'SG', prefix3: '775', icao: 'SEJ', name: 'SpiceJet', country: 'India', countryCode: 'IN', alliance: 'Independent', iataMember: true },
+  { code: 'UK', prefix3: '228', icao: 'VTI', name: 'Vistara / Air India Group', country: 'India', countryCode: 'IN', alliance: 'Star Alliance', iataMember: false },
+  { code: '0B', prefix3: '245', icao: 'BBL', name: 'BBN Airlines Indonesia', country: 'Indonesia', countryCode: 'ID', alliance: 'Independent', iataMember: true },
+  { code: 'ID', prefix3: '938', icao: 'BTK', name: 'Batik Air', country: 'Indonesia', countryCode: 'ID', alliance: 'Independent', iataMember: true },
+  { code: 'QG', prefix3: '629', icao: 'CTV', name: 'Citilink', country: 'Indonesia', countryCode: 'ID', alliance: 'Independent', iataMember: true },
+  { code: 'GA', prefix3: '126', icao: 'GIA', name: 'Garuda Indonesia', country: 'Indonesia', countryCode: 'ID', alliance: 'SkyTeam', iataMember: true },
+  { code: 'JT', prefix3: '990', icao: 'LNI', name: 'Lion Air', country: 'Indonesia', countryCode: 'ID', alliance: 'Independent', iataMember: true },
+  { code: 'IR', prefix3: '096', icao: 'IRA', name: 'Iran Air', country: 'Iran', countryCode: 'IR', alliance: 'Independent', iataMember: true },
+  { code: 'B9', prefix3: '491', icao: 'IRB', name: 'Iran Airtour Airline', country: 'Iran', countryCode: 'IR', alliance: 'Independent', iataMember: true },
+  { code: 'EP', prefix3: '815', icao: 'IRC', name: 'Iran Aseman Airlines', country: 'Iran', countryCode: 'IR', alliance: 'Independent', iataMember: true },
+  { code: 'IF', prefix3: '017', icao: 'FBA', name: 'Fly Baghdad', country: 'Iraq', countryCode: 'IQ', alliance: 'Independent', iataMember: true },
+  { code: '5H', prefix3: '914', icao: 'ABR', name: 'ASL Airlines Ireland', country: 'Ireland', countryCode: 'IE', alliance: 'Independent', iataMember: true },
+  { code: 'EI', prefix3: '053', icao: 'EIN', name: 'Aer Lingus', country: 'Ireland', countryCode: 'IE', alliance: 'Independent', iataMember: true },
+  { code: 'WX', prefix3: '689', icao: 'BCY', name: 'CityJet', country: 'Ireland', countryCode: 'IE', alliance: 'Independent', iataMember: true },
+  { code: 'FR', icao: 'RYR', name: 'Ryanair', country: 'Ireland', countryCode: 'IE', alliance: 'Independent', iataMember: false },
+  { code: 'IZ', prefix3: '238', icao: 'AIZ', name: 'Arkia Israeli Airlines', country: 'Israel', countryCode: 'IL', alliance: 'Independent', iataMember: true },
+  { code: '5C', prefix3: '700', icao: 'ICL', name: 'Challenge Airlines (IL)', country: 'Israel', countryCode: 'IL', alliance: 'Independent', iataMember: true },
+  { code: 'LY', prefix3: '114', icao: 'ELY', name: 'EL AL', country: 'Israel', countryCode: 'IL', alliance: 'Independent', iataMember: true },
+  { code: '6H', prefix3: '818', icao: 'ISR', name: 'Israir', country: 'Israel', countryCode: 'IL', alliance: 'Independent', iataMember: true },
+  { code: 'XZ', prefix3: '419', icao: 'AEZ', name: 'Aeroitalia', country: 'Italy', countryCode: 'IT', alliance: 'Independent', iataMember: true },
+  { code: 'EN', prefix3: '101', icao: 'DLA', name: 'Air Dolomiti', country: 'Italy', countryCode: 'IT', alliance: 'Independent', iataMember: true },
+  { code: 'AZ', prefix3: '055', icao: 'ITY', name: 'ITA Airways', country: 'Italy', countryCode: 'IT', alliance: 'SkyTeam', iataMember: true },
+  { code: 'NO', prefix3: '703', icao: 'NOS', name: 'Neos', country: 'Italy', countryCode: 'IT', alliance: 'Independent', iataMember: true },
+  { code: 'M4', prefix3: '408', icao: 'MSA', name: 'Poste Air Cargo', country: 'Italy', countryCode: 'IT', alliance: 'Independent', iataMember: true },
+  { code: 'NU', prefix3: '353', icao: 'JTA', name: 'Japan Transocean Air', country: 'Japan', countryCode: 'JP', alliance: 'Independent', iataMember: true },
+  { code: 'KZ', prefix3: '933', icao: 'NCA', name: 'Nippon Cargo Airlines', country: 'Japan', countryCode: 'JP', alliance: 'Independent', iataMember: true },
+  { code: 'R5', prefix3: '151', icao: 'JAV', name: 'Jordan Aviation', country: 'Jordan', countryCode: 'JO', alliance: 'Independent', iataMember: true },
+  { code: 'RJ', prefix3: '512', icao: 'RJA', name: 'Royal Jordanian', country: 'Jordan', countryCode: 'JO', alliance: 'oneworld', iataMember: true },
+  { code: 'KC', prefix3: '465', icao: 'KZR', name: 'Air Astana', country: 'Kazakhstan', countryCode: 'KZ', alliance: 'Independent', iataMember: true },
+  { code: 'FS', prefix3: '164', icao: 'AYN', name: 'FlyArystan', country: 'Kazakhstan', countryCode: 'KZ', alliance: 'Independent', iataMember: true },
+  { code: 'IQ', icao: 'QAZ', name: 'Qazaq Air', country: 'Kazakhstan', countryCode: 'KZ', alliance: 'Independent', iataMember: true },
+  { code: 'DV', prefix3: '655', icao: 'VSV', name: 'SCAT Airlines', country: 'Kazakhstan', countryCode: 'KZ', alliance: 'Independent', iataMember: true },
+  { code: 'KQ', prefix3: '706', icao: 'KQA', name: 'Kenya Airways', country: 'Kenya', countryCode: 'KE', alliance: 'SkyTeam', iataMember: true },
+  { code: 'J9', prefix3: '486', icao: 'JZR', name: 'Jazeera Airways', country: 'Kuwait', countryCode: 'KW', alliance: 'Independent', iataMember: true },
+  { code: 'KU', prefix3: '229', icao: 'KAC', name: 'Kuwait Airways', country: 'Kuwait', countryCode: 'KW', alliance: 'Independent', iataMember: true },
+  { code: 'QV', prefix3: '627', icao: 'LAO', name: 'Lao Airlines', country: 'Laos', countryCode: 'LA', alliance: 'Independent', iataMember: true },
+  { code: 'BT', prefix3: '657', icao: 'BTI', name: 'Air Baltic', country: 'Latvia', countryCode: 'LV', alliance: 'Independent', iataMember: true },
+  { code: 'ME', prefix3: '076', icao: 'MEA', name: 'MEA', country: 'Lebanon', countryCode: 'LB', alliance: 'SkyTeam', iataMember: true },
+  { code: 'X9', icao: 'NVD', name: 'Avion Express', country: 'Lithuania', countryCode: 'LT', alliance: 'Independent', iataMember: true },
+  { code: 'R6*', icao: 'DNU', name: 'DAT (LT)', country: 'Lithuania', countryCode: 'LT', alliance: 'Independent', iataMember: true },
+  { code: 'GW*', prefix3: '059', icao: 'GJT', name: 'GetJet Airlines', country: 'Lithuania', countryCode: 'LT', alliance: 'Independent', iataMember: true },
+  { code: 'HN*', icao: 'HST', name: 'Heston Airlines', country: 'Lithuania', countryCode: 'LT', alliance: 'Independent', iataMember: true },
+  { code: 'KJ*', icao: 'KLJ', name: 'KlasJet', country: 'Lithuania', countryCode: 'LT', alliance: 'Independent', iataMember: true },
+  { code: 'CV', prefix3: '172', icao: 'CLX', name: 'Cargolux', country: 'Luxembourg', countryCode: 'LU', alliance: 'Independent', iataMember: true },
+  { code: 'LG', prefix3: '149', icao: 'LGL', name: 'Luxair', country: 'Luxembourg', countryCode: 'LU', alliance: 'Independent', iataMember: true },
+  { code: 'NX', prefix3: '675', icao: 'AMU', name: 'Air Macau', country: 'Macao (SAR)', countryCode: 'MO', alliance: 'Independent', iataMember: true },
+  { code: 'MD', prefix3: '258', icao: 'MGY', name: 'Madagascar Airlines', country: 'Madagascar', countryCode: 'MG', alliance: 'Independent', iataMember: true },
+  { code: 'AK', prefix3: '807', icao: 'AXM', name: 'AirAsia', country: 'Malaysia', countryCode: 'MY', alliance: 'Independent', iataMember: false },
+  { code: 'OD', prefix3: '816', icao: 'MXD', name: 'Batik Air Malaysia', country: 'Malaysia', countryCode: 'MY', alliance: 'Independent', iataMember: true },
+  { code: 'RE', prefix3: '521', icao: 'GJM', name: 'Airhub Airlines', country: 'Malta', countryCode: 'MT', alliance: 'Independent', iataMember: true },
+  { code: '4X', icao: 'MLH', name: 'Avion Express Malta', country: 'Malta', countryCode: 'MT', alliance: 'Independent', iataMember: true },
+  { code: '3L*', icao: 'HFM', name: 'Hi Fly (Malta)', country: 'Malta', countryCode: 'MT', alliance: 'Independent', iataMember: true },
+  { code: 'KM', prefix3: '643', icao: 'KMM', name: 'KM Malta Airlines', country: 'Malta', countryCode: 'MT', alliance: 'Independent', iataMember: true },
+  { code: 'LYX', icao: 'LYX', name: 'SmartLynx Airlines Malta', country: 'Malta', countryCode: 'MT', alliance: 'Independent', iataMember: true },
+  { code: 'VO', prefix3: '676', icao: 'UVL', name: 'Universal Air', country: 'Malta', countryCode: 'MT', alliance: 'Independent', iataMember: true },
+  { code: 'L6', prefix3: '495', icao: 'MAI', name: 'Mauritania Airlines International', country: 'Mauritania', countryCode: 'MR', alliance: 'Independent', iataMember: true },
+  { code: 'MK', prefix3: '239', icao: 'MAU', name: 'Air Mauritius', country: 'Mauritius', countryCode: 'MU', alliance: 'Independent', iataMember: true },
+  { code: 'AM', prefix3: '139', icao: 'AMX', name: 'Aeromexico', country: 'Mexico', countryCode: 'MX', alliance: 'SkyTeam', iataMember: true },
+  { code: 'E7', prefix3: '355', icao: 'ESF', name: 'Estafeta Cargo', country: 'Mexico', countryCode: 'MX', alliance: 'Independent', iataMember: true },
+  { code: 'M7', prefix3: '865', icao: 'MAA', name: 'MasAir', country: 'Mexico', countryCode: 'MX', alliance: 'Independent', iataMember: true },
+  { code: 'Y4', prefix3: '036', icao: 'VOI', name: 'Volaris', country: 'Mexico', countryCode: 'MX', alliance: 'Independent', iataMember: true },
+  { code: '5F', prefix3: '130', icao: 'FIA', name: 'FLYONE', country: 'Moldova', countryCode: 'MD', alliance: 'Independent', iataMember: true },
+  { code: 'M0', prefix3: '970', icao: 'MNG', name: 'Aero Mongolia', country: 'Mongolia', countryCode: 'MN', alliance: 'Independent', iataMember: true },
+  { code: 'OM', prefix3: '289', icao: 'MGL', name: 'MIAT Mongolian Airlines', country: 'Mongolia', countryCode: 'MN', alliance: 'Independent', iataMember: true },
+  { code: '4O', prefix3: '400', icao: 'MNE', name: 'Air Montenegro', country: 'Montenegro', countryCode: 'ME', alliance: 'Independent', iataMember: true },
+  { code: 'AT', prefix3: '147', icao: 'RAM', name: 'Royal Air Maroc', country: 'Morocco', countryCode: 'MA', alliance: 'oneworld', iataMember: true },
+  { code: 'TM', prefix3: '068', icao: 'LAM', name: 'LAM', country: 'Mozambique', countryCode: 'MZ', alliance: 'Independent', iataMember: true },
+  { code: '8M', prefix3: '599', icao: 'MMA', name: 'Myanmar Airways International', country: 'Myanmar', countryCode: 'MM', alliance: 'Independent', iataMember: true },
+  { code: 'UB', prefix3: '665', icao: 'UBA', name: 'Myanmar National Airlines', country: 'Myanmar', countryCode: 'MM', alliance: 'Independent', iataMember: true },
+  { code: 'WV', icao: 'FLN', name: 'Fly Namibia', country: 'Namibia', countryCode: 'NA', alliance: 'Independent', iataMember: true },
+  { code: 'H9', prefix3: '769', icao: 'HIM', name: 'Himalaya Airlines', country: 'Nepal', countryCode: 'NP', alliance: 'Independent', iataMember: true },
+  { code: 'MP', prefix3: '129', icao: 'MPH', name: 'Martinair Cargo', country: 'Netherlands', countryCode: 'NL', alliance: 'Independent', iataMember: true },
+  { code: 'TY', prefix3: '190', icao: 'TPC', name: 'Air Caledonie', country: 'New Caledonia', countryCode: 'NC', alliance: 'Independent', iataMember: true },
+  { code: 'SB', prefix3: '063', icao: 'ACI', name: 'Aircalin', country: 'New Caledonia', countryCode: 'NC', alliance: 'Independent', iataMember: true },
+  { code: 'NZ', prefix3: '086', icao: 'ANZ', name: 'Air New Zealand', country: 'New Zealand', countryCode: 'NZ', alliance: 'Star Alliance', iataMember: true },
+  { code: 'P4', prefix3: '710', icao: 'APK', name: 'Air Peace', country: 'Nigeria', countryCode: 'NG', alliance: 'Independent', iataMember: true },
+  { code: 'QI', prefix3: '704', icao: 'IAN', name: 'Ibom Air', country: 'Nigeria', countryCode: 'NG', alliance: 'Independent', iataMember: true },
+  { code: 'OF', prefix3: '559', icao: 'OLA', name: 'Overland Airways', country: 'Nigeria', countryCode: 'NG', alliance: 'Independent', iataMember: true },
+  { code: 'UN', icao: 'NUA', name: 'United Nigeria Airlines', country: 'Nigeria', countryCode: 'NG', alliance: 'Independent', iataMember: true },
+  { code: 'VK', prefix3: '688', icao: 'FVJ', name: 'ValueJet', country: 'Nigeria', countryCode: 'NG', alliance: 'Independent', iataMember: true },
+  { code: 'JS', prefix3: '120', icao: 'KOR', name: 'Air Koryo', country: 'North Korea', countryCode: 'KP', alliance: 'Independent', iataMember: true },
+  { code: 'WF', prefix3: '701', icao: 'WIF', name: 'Wideroe', country: 'Norway', countryCode: 'NO', alliance: 'Independent', iataMember: true },
+  { code: 'WY', prefix3: '910', icao: 'OMA', name: 'Oman Air', country: 'Oman', countryCode: 'OM', alliance: 'oneworld', iataMember: true },
+  { code: 'OV', prefix3: '960', icao: 'OMS', name: 'Salam Air', country: 'Oman', countryCode: 'OM', alliance: 'Independent', iataMember: true },
+  { code: 'PK', prefix3: '214', icao: 'PIA', name: 'Pakistan International Airlines', country: 'Pakistan', countryCode: 'PK', alliance: 'Independent', iataMember: true },
+  { code: 'PA', icao: 'ABQ', name: 'airblue', country: 'Pakistan', countryCode: 'PK', alliance: 'Independent', iataMember: false },
+  { code: 'CM', prefix3: '230', icao: 'CMP', name: 'COPA Airlines', country: 'Panama', countryCode: 'PA', alliance: 'Star Alliance', iataMember: true },
+  { code: 'PX', prefix3: '656', icao: 'ANG', name: 'Air Niugini', country: 'Papua New Guinea', countryCode: 'PG', alliance: 'Independent', iataMember: true },
+  { code: 'PZ', prefix3: '692', icao: 'LAP', name: 'LATAM Airlines Paraguay', country: 'Paraguay', countryCode: 'PY', alliance: 'Independent', iataMember: true },
+  { code: 'ZP', prefix3: '445', icao: 'AZP', name: 'Paranair', country: 'Paraguay', countryCode: 'PY', alliance: 'Independent', iataMember: true },
+  { code: 'JZ', prefix3: '981', icao: 'JAP', name: 'JetSMART Peru', country: 'Peru', countryCode: 'PE', alliance: 'Independent', iataMember: true },
+  { code: 'LP', prefix3: '544', icao: 'LPE', name: 'LATAM Airlines Peru', country: 'Peru', countryCode: 'PE', alliance: 'Independent', iataMember: true },
+  { code: '5J', prefix3: '203', icao: 'CEB', name: 'Cebu Pacific', country: 'Philippines', countryCode: 'PH', alliance: 'Independent', iataMember: true },
+  { code: '2P', prefix3: '211', icao: 'GAP', name: 'PAL Express', country: 'Philippines', countryCode: 'PH', alliance: 'Independent', iataMember: true },
+  { code: 'PR', prefix3: '079', icao: 'PAL', name: 'Philippine Airlines', country: 'Philippines', countryCode: 'PH', alliance: 'Independent', iataMember: true },
+  { code: 'LO', prefix3: '080', icao: 'LOT', name: 'LOT Polish Airlines', country: 'Poland', countryCode: 'PL', alliance: 'Star Alliance', iataMember: true },
+  { code: 'S4', prefix3: '331', icao: 'RZO', name: 'Azores Airlines', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: 'YU', prefix3: '551', icao: 'MMZ', name: 'EuroAtlantic Airways', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: '5K*', icao: 'HFY', name: 'Hi Fly', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: '6O', prefix3: '182', icao: 'OBS', name: 'Iberojet', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: 'NI*', icao: 'PGA', name: 'PGA-Portugalia Airlines', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: 'SP', prefix3: '737', icao: 'SAT', name: 'SATA Air Acores', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: 'TP', prefix3: '047', icao: 'TAP', name: 'TAP Air Portugal', country: 'Portugal', countryCode: 'PT', alliance: 'Star Alliance', iataMember: true },
+  { code: 'WI', prefix3: '097', icao: 'WHT', name: 'White coloured by you', country: 'Portugal', countryCode: 'PT', alliance: 'Independent', iataMember: true },
+  { code: 'V3', prefix3: '021', icao: 'KRP', name: 'Carpatair', country: 'Romania', countryCode: 'RO', alliance: 'Independent', iataMember: true },
+  { code: 'DN', icao: 'DNA', name: 'DAN AIR', country: 'Romania', countryCode: 'RO', alliance: 'Independent', iataMember: true },
+  { code: 'H3', icao: 'HLJ', name: 'Hello Jets', country: 'Romania', countryCode: 'RO', alliance: 'Independent', iataMember: true },
+  { code: 'RO', prefix3: '281', icao: 'ROT', name: 'TAROM', country: 'Romania', countryCode: 'RO', alliance: 'SkyTeam', iataMember: true },
+  { code: 'SU', prefix3: '555', icao: 'AFL', name: 'Aeroflot', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'EO', prefix3: '770', icao: 'KAR', name: 'Ikar', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'Y7', prefix3: '476', icao: 'TYA', name: 'NordStar', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'N4', prefix3: '216', icao: 'NWS', name: 'Nordwind Airlines', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'FV', prefix3: '195', icao: 'SDM', name: 'Rossiya Airlines', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: '7R', prefix3: '362', icao: 'RLU', name: 'RusLine', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'S7', prefix3: '421', icao: 'SBI', name: 'S7 Airlines', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: '5N', prefix3: '316', icao: 'AUL', name: 'Smartavia', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'UT', prefix3: '298', icao: 'UTA', name: 'UTair', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'U6', prefix3: '262', icao: 'SVR', name: 'Ural Airlines', country: 'Russia', countryCode: 'RU', alliance: 'Independent', iataMember: true },
+  { code: 'WB', prefix3: '459', icao: 'RWD', name: 'RwandAir', country: 'Rwanda', countryCode: 'RW', alliance: 'Independent', iataMember: true },
+  { code: 'XY', prefix3: '593', icao: 'KNE', name: 'Flynas', country: 'Saudi Arabia', countryCode: 'SA', alliance: 'Independent', iataMember: true },
+  { code: 'RX', prefix3: '122', icao: 'RXI', name: 'Riyadh Air', country: 'Saudi Arabia', countryCode: 'SA', alliance: 'Independent', iataMember: true },
+  { code: 'F3', prefix3: '560', icao: 'FAD', name: 'flyadeal', country: 'Saudi Arabia', countryCode: 'SA', alliance: 'Independent', iataMember: true },
+  { code: 'HC', prefix3: '490', icao: 'SZN', name: 'Air Senegal', country: 'Senegal', countryCode: 'SN', alliance: 'Independent', iataMember: true },
+  { code: 'JU', prefix3: '115', icao: 'ASL', name: 'Air Serbia', country: 'Serbia', countryCode: 'RS', alliance: 'Independent', iataMember: true },
+  { code: 'HM', prefix3: '061', icao: 'SEY', name: 'Air Seychelles', country: 'Seychelles', countryCode: 'SC', alliance: 'Independent', iataMember: true },
+  { code: 'TR', prefix3: '668', icao: 'TGW', name: 'Scoot', country: 'Singapore', countryCode: 'SG', alliance: 'Independent', iataMember: true },
+  { code: 'WM', prefix3: '295', icao: 'WIA', name: 'Winair', country: 'Sint Maarten', countryCode: 'SX', alliance: 'Independent', iataMember: true },
+  { code: 'IE', prefix3: '193', icao: 'SOL', name: 'Solomon Airlines', country: 'Solomon Islands', countryCode: 'SB', alliance: 'Independent', iataMember: true },
+  { code: '4Z', prefix3: '749', icao: 'LNK', name: 'Airlink', country: 'South Africa', countryCode: 'ZA', alliance: 'Independent', iataMember: true },
+  { code: '5Z', prefix3: '225', icao: 'KEM', name: 'CemAir', country: 'South Africa', countryCode: 'ZA', alliance: 'Independent', iataMember: true },
+  { code: 'GE', prefix3: '698', icao: 'GBB', name: 'Global Airways and Lift', country: 'South Africa', countryCode: 'ZA', alliance: 'Independent', iataMember: true },
+  { code: 'FA', prefix3: '640', icao: 'SFR', name: 'Safair', country: 'South Africa', countryCode: 'ZA', alliance: 'Independent', iataMember: true },
+  { code: 'SA', prefix3: '083', icao: 'SAA', name: 'South African Airways', country: 'South Africa', countryCode: 'ZA', alliance: 'Star Alliance', iataMember: true },
+  { code: 'KJ', prefix3: '994', icao: 'AIH', name: 'AIRZETA', country: 'South Korea', countryCode: 'KR', alliance: 'Independent', iataMember: true },
+  { code: 'YP', prefix3: '350', icao: 'APZ', name: 'Air Premia', country: 'South Korea', countryCode: 'KR', alliance: 'Independent', iataMember: true },
+  { code: 'OZ', prefix3: '988', icao: 'AAR', name: 'Asiana Airlines', country: 'South Korea', countryCode: 'KR', alliance: 'Star Alliance', iataMember: true },
+  { code: 'ZE', prefix3: '839', icao: 'ESR', name: 'Eastar Jet', country: 'South Korea', countryCode: 'KR', alliance: 'Independent', iataMember: true },
+  { code: '7C', prefix3: '806', icao: 'JJA', name: 'Jeju Air', country: 'South Korea', countryCode: 'KR', alliance: 'Independent', iataMember: true },
+  { code: 'LJ', prefix3: '718', icao: 'JNA', name: 'Jin Air', country: 'South Korea', countryCode: 'KR', alliance: 'Independent', iataMember: true },
+  { code: 'TW', prefix3: '722', icao: 'TWB', name: 'Trinity Airways', country: 'South Korea', countryCode: 'KR', alliance: 'Independent', iataMember: true },
+  { code: 'UX', prefix3: '996', icao: 'AEA', name: 'Air Europa', country: 'Spain', countryCode: 'ES', alliance: 'SkyTeam', iataMember: true },
+  { code: 'YW', prefix3: '694', icao: 'ANE', name: 'Air Nostrum', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'LAV', icao: 'LAV', name: 'Albastar', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'NT', prefix3: '474', icao: 'IBB', name: 'Binter Canarias', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'IB', prefix3: '075', icao: 'IBE', name: 'IBERIA', country: 'Spain', countryCode: 'ES', alliance: 'oneworld', iataMember: true },
+  { code: 'E9', prefix3: '783', icao: 'EVE', name: 'Iberojet Airlines', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'LL', prefix3: '005', icao: 'LVL', name: 'LEVEL', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'PUE', icao: 'PUE', name: 'Plus Ultra', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'P6', prefix3: '433', icao: 'PVG', name: 'Privilege Style', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'WT', prefix3: '221', icao: 'SWT', name: 'Swiftair', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'V7', prefix3: '712', icao: 'VOE', name: 'Volotea', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'VY', prefix3: '030', icao: 'VLG', name: 'Vueling', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'EB', prefix3: '460', icao: 'PLM', name: 'Wamos Air', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: '2W', prefix3: '825', icao: 'WFL', name: 'World2Fly', country: 'Spain', countryCode: 'ES', alliance: 'Independent', iataMember: true },
+  { code: 'J4', prefix3: '367', icao: 'BDR', name: 'Badr Airlines', country: 'Sudan', countryCode: 'SD', alliance: 'Independent', iataMember: true },
+  { code: 'TF*', prefix3: '276', icao: 'BRX', name: 'Braathens Regional Airways', country: 'Sweden', countryCode: 'SE', alliance: 'Independent', iataMember: true },
+  { code: 'HP', prefix3: '415', icao: 'APF', name: 'PopulAir', country: 'Sweden', countryCode: 'SE', alliance: 'Independent', iataMember: true },
+  { code: 'SK', prefix3: '117', icao: 'SAS', name: 'SAS', country: 'Sweden', countryCode: 'SE', alliance: 'SkyTeam', iataMember: true },
+  { code: 'CS', prefix3: '581', icao: 'CSW', name: 'Chair Airlines', country: 'Switzerland', countryCode: 'CH', alliance: 'Independent', iataMember: true },
+  { code: 'WK', prefix3: '945', icao: 'EDW', name: 'Edelweiss Air', country: 'Switzerland', countryCode: 'CH', alliance: 'Independent', iataMember: true },
+  { code: 'LX', prefix3: '724', icao: 'SWR', name: 'SWISS', country: 'Switzerland', countryCode: 'CH', alliance: 'Star Alliance', iataMember: true },
+  { code: 'RB', prefix3: '070', icao: 'SYR', name: 'Syrianair', country: 'Syria', countryCode: 'SY', alliance: 'Independent', iataMember: true },
+  { code: 'SZ', prefix3: '413', icao: 'SMR', name: 'Somon Air', country: 'Tajikistan', countryCode: 'TJ', alliance: 'Independent', iataMember: true },
+  { code: 'TC', prefix3: '197', icao: 'ATC', name: 'Air Tanzania', country: 'Tanzania', countryCode: 'TZ', alliance: 'Independent', iataMember: true },
+  { code: 'PW', prefix3: '031', icao: 'PRF', name: 'Precision Air', country: 'Tanzania', countryCode: 'TZ', alliance: 'Independent', iataMember: true },
+  { code: 'PG', prefix3: '829', icao: 'BKP', name: 'Bangkok Airways', country: 'Thailand', countryCode: 'TH', alliance: 'Independent', iataMember: true },
+  { code: 'DD', prefix3: '596', icao: 'NOK', name: 'Nok Air', country: 'Thailand', countryCode: 'TH', alliance: 'Independent', iataMember: true },
+  { code: 'FD', prefix3: '843', icao: 'AIQ', name: 'Thai AirAsia', country: 'Thailand', countryCode: 'TH', alliance: 'Independent', iataMember: false },
+  { code: 'SL', prefix3: '310', icao: 'TLM', name: 'Thai Lion Air', country: 'Thailand', countryCode: 'TH', alliance: 'Independent', iataMember: true },
+  { code: 'KP', prefix3: '032', icao: 'SKK', name: 'ASKY', country: 'Togo', countryCode: 'TG', alliance: 'Independent', iataMember: true },
+  { code: 'BW', prefix3: '106', icao: 'BWA', name: 'Caribbean Airlines', country: 'Trinidad and Tobago', countryCode: 'TT', alliance: 'Independent', iataMember: true },
+  { code: 'BJ', prefix3: '796', icao: 'LBT', name: 'Nouvelair', country: 'Tunisia', countryCode: 'TN', alliance: 'Independent', iataMember: true },
+  { code: 'TU', prefix3: '199', icao: 'TAR', name: 'Tunisair', country: 'Tunisia', countryCode: 'TN', alliance: 'Independent', iataMember: true },
+  { code: 'VF', prefix3: '204', icao: 'TKJ', name: 'AJet', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'B5', prefix3: '386', icao: 'BBT', name: 'BBN Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'XC', prefix3: '395', icao: 'CAI', name: 'Corendon Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'FH', icao: 'FHY', name: 'Freebird Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'MB', prefix3: '716', icao: 'MNB', name: 'MNG Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: '4M', prefix3: '734', icao: 'MGH', name: 'Mavi Gök Airlines (MGA)', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'PC', prefix3: '624', icao: 'PGT', name: 'Pegasus Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: '2S', prefix3: '263', icao: 'STW', name: 'Southwind Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'XQ', prefix3: '564', icao: 'SXS', name: 'SunExpress', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'TI*', prefix3: '768', icao: 'TWI', name: 'Tailwind Airlines', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'GO*', prefix3: '444', icao: 'KZU', name: 'ULS Airlines Cargo', country: 'Türkiye', countryCode: 'TR', alliance: 'Independent', iataMember: true },
+  { code: 'PQ', prefix3: '010', icao: 'SQP', name: 'SkyUp Airlines', country: 'Ukraine', countryCode: 'UA', alliance: 'Independent', iataMember: true },
+  { code: 'G9', prefix3: '514', icao: 'ABY', name: 'Air Arabia', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent', iataMember: true },
+  { code: '3L', icao: 'ADY', name: 'Air Arabia Abu Dhabi', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent', iataMember: false },
+  { code: 'FZ', prefix3: '141', icao: 'FDB', name: 'flydubai', country: 'United Arab Emirates', countryCode: 'AE', alliance: 'Independent', iataMember: true },
+  { code: 'D0', prefix3: '936', icao: 'DHK', name: 'DHL Air', country: 'United Kingdom', countryCode: 'GB', alliance: 'Independent', iataMember: true },
+  { code: 'LM', prefix3: '682', icao: 'LOG', name: 'Loganair', country: 'United Kingdom', countryCode: 'GB', alliance: 'Independent', iataMember: true },
+  { code: 'VS', prefix3: '932', icao: 'VIR', name: 'Virgin Atlantic', country: 'United Kingdom', countryCode: 'GB', alliance: 'SkyTeam', iataMember: true },
+  { code: 'U2', icao: 'EZY', name: 'easyJet', country: 'United Kingdom', countryCode: 'GB', alliance: 'Independent', iataMember: false },
+  { code: 'GB', prefix3: '832', icao: 'ABX', name: 'ABX Air', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'AS', prefix3: '027', icao: 'ASA', name: 'Alaska Airlines', country: 'United States', countryCode: 'US', alliance: 'oneworld', iataMember: true },
+  { code: 'G4', prefix3: '268', icao: 'AAY', name: 'Allegiant', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: '5Y', prefix3: '369', icao: 'GTI', name: 'Atlas Air', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: '2D*', icao: '2D', name: 'Eastern Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'FX', prefix3: '023', icao: 'FDX', name: 'FedEx Express', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'F9', prefix3: '422', icao: 'FFT', name: 'Frontier Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'G6', prefix3: '402', icao: 'GXA', name: 'GlobalX', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'HA', prefix3: '173', icao: 'HAL', name: 'Hawaiian Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'B6', prefix3: '279', icao: 'JBU', name: 'JetBlue', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'N8', prefix3: '416', icao: 'NCR', name: 'National Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'PO', prefix3: '403', icao: 'PAC', name: 'Polar Air Cargo', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'WN', prefix3: '526', icao: 'SWA', name: 'Southwest Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'SY', prefix3: '337', icao: 'SCX', name: 'Sun Country Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: '5X', prefix3: '406', icao: 'UPS', name: 'UPS Airlines', country: 'United States', countryCode: 'US', alliance: 'Independent', iataMember: true },
+  { code: 'HY', prefix3: '250', icao: 'UZB', name: 'Uzbekistan Airways', country: 'Uzbekistan', countryCode: 'UZ', alliance: 'Independent', iataMember: true },
+  { code: 'NF', prefix3: '264', icao: 'AVN', name: 'Air Vanuatu', country: 'Vanuatu', countryCode: 'VU', alliance: 'Independent', iataMember: true },
+  { code: 'QH', prefix3: '926', icao: 'BAV', name: 'Bamboo Airways', country: 'Viet Nam', countryCode: 'VN', alliance: 'Independent', iataMember: true },
+  { code: 'VJ', prefix3: '978', icao: 'VJC', name: 'Vietjet', country: 'Viet Nam', countryCode: 'VN', alliance: 'Independent', iataMember: true },
+  { code: 'VN', prefix3: '738', icao: 'HVN', name: 'Vietnam Airlines', country: 'Viet Nam', countryCode: 'VN', alliance: 'SkyTeam', iataMember: true },
+  { code: 'P0', prefix3: '659', icao: 'PFZ', name: 'Proflight Zambia', country: 'Zambia', countryCode: 'ZM', alliance: 'Independent', iataMember: true },
+  { code: 'FN', prefix3: '334', icao: 'FJW', name: 'Fastjet Zimbabwe', country: 'Zimbabwe', countryCode: 'ZW', alliance: 'Independent', iataMember: true },
 ];
 
+// Global Airport Directory covering 100% of IATA Member Countries & Territories
 export const IATA_AIRPORTS: IataAirportEntry[] = [
-  // Bangladesh (All Domestic & International Hubs)
-  { code: 'DAC', name: 'Hazrat Shahjalal International Airport', city: 'Dhaka', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A', 'EK', 'QR', 'SQ', 'TK', 'EY', 'SV', 'GF', 'KU', 'J9', 'WY', 'OV', 'FZ', 'G9', 'MH', 'OD', 'AK', 'TG', 'UL', 'AI', '6E', 'CZ', 'MU', 'ET', 'MS'] },
+  { code: 'DAC', name: 'Hazrat Shahjalal International Airport', city: 'Dhaka', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A', 'EK', 'QR', 'SQ', 'TK', 'EY', 'SV', 'GF', 'KU', 'J9', 'WY', 'OV', 'FZ', 'G9', 'MH', 'OD', 'AK', 'TG', 'UL', 'AI', '6E', 'CZ', 'MU', 'ET', 'MS', 'KB', 'H9'] },
   { code: 'CGP', name: 'Shah Amanat International Airport', city: 'Chattogram', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A', 'FZ', 'G9', 'WY', 'OV', 'J9'] },
-  { code: 'CXB', name: "Cox's Bazar Airport", city: "Cox's Bazar", country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A'] },
+  { code: 'CXB', name: 'Cox\'s Bazar Airport', city: 'Cox\'s Bazar', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A'] },
   { code: 'ZYL', name: 'Osmani International Airport', city: 'Sylhet', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A', 'FZ'] },
   { code: 'JSR', name: 'Jashore Airport', city: 'Jashore', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A'] },
-  { code: 'RJH', name: 'Shah Makhdum Airport', city: 'Rajshahi', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ'] },
+  { code: 'RJH', name: 'Shah Makhdum Airport', city: 'Rajshahi', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A'] },
   { code: 'SPD', name: 'Saidpur Airport', city: 'Saidpur', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A'] },
-  { code: 'BZL', name: 'Barishal Airport', city: 'Barishal', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS'] },
-
-  // Middle East
-  { code: 'DXB', name: 'Dubai International Airport', city: 'Dubai', country: 'United Arab Emirates', countryCode: 'AE', region: 'Middle East', airlines: ['EK', 'FZ', 'BG', 'BS', 'BA', 'LH', 'SQ', 'QR', 'SV', 'AI', '6E', 'TK', 'AF', 'KL', 'QF'] },
-  { code: 'AUH', name: 'Zayed International Airport', city: 'Abu Dhabi', country: 'United Arab Emirates', countryCode: 'AE', region: 'Middle East', airlines: ['EY', '3L', 'BG', 'BS', 'W6', 'AI', '6E', 'BA', 'LH'] },
-  { code: 'SHJ', name: 'Sharjah International Airport', city: 'Sharjah', country: 'United Arab Emirates', countryCode: 'AE', region: 'Middle East', airlines: ['G9', 'BG', 'BS', '6E', 'IX', 'PK'] },
-  { code: 'DOH', name: 'Hamad International Airport', city: 'Doha', country: 'Qatar', countryCode: 'QA', region: 'Middle East', airlines: ['QR', 'BG', 'BS', 'BA', 'AA', 'IB', 'AY', 'MH', 'UL', 'JL', 'AI'] },
-  { code: 'JED', name: 'King Abdulaziz International Airport', city: 'Jeddah', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'BG', 'BS', 'EK', 'QR', 'TK', 'MS', 'PK', 'AI', 'MH', 'GA'] },
-  { code: 'RUH', name: 'King Khalid International Airport', city: 'Riyadh', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'BG', 'BS', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AF', 'MS'] },
-  { code: 'DMM', name: 'King Fahd International Airport', city: 'Dammam', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'BG', 'EK', 'QR', 'GF', 'AI', '6E', 'TK'] },
-  { code: 'MED', name: 'Prince Mohammad Bin Abdulaziz Airport', city: 'Madinah', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'BG', 'EK', 'QR', 'TK', 'MS', 'PK'] },
+  { code: 'BZL', name: 'Barishal Airport', city: 'Barishal', country: 'Bangladesh', countryCode: 'BD', region: 'Bangladesh', airlines: ['BG', 'BS', 'VQ', '2A'] },
+  { code: 'DXB', name: 'Dubai International Airport', city: 'Dubai', country: 'United Arab Emirates', countryCode: 'AE', region: 'Middle East', airlines: ['EK', 'EY', 'G9', '3L', 'FZ', 'BG', 'BS', 'BA', 'LH', 'SQ', 'QR', 'SV', 'AI', '6E', 'TK', 'AF', 'KL', 'QF', 'AC', 'UA'] },
+  { code: 'AUH', name: 'Zayed International Airport', city: 'Abu Dhabi', country: 'United Arab Emirates', countryCode: 'AE', region: 'Middle East', airlines: ['EK', 'EY', 'G9', '3L', 'FZ', 'BG', 'BS', 'W6', 'AI', '6E', 'BA', 'LH'] },
+  { code: 'SHJ', name: 'Sharjah International Airport', city: 'Sharjah', country: 'United Arab Emirates', countryCode: 'AE', region: 'Middle East', airlines: ['EK', 'EY', 'G9', '3L', 'FZ', 'BG', 'BS', '6E', 'IX', 'PK'] },
+  { code: 'DOH', name: 'Hamad International Airport', city: 'Doha', country: 'Qatar', countryCode: 'QA', region: 'Middle East', airlines: ['QR', 'BG', 'BS', 'BA', 'AA', 'IB', 'AY', 'MH', 'UL', 'JL', 'AI', '6E'] },
+  { code: 'JED', name: 'King Abdulaziz International Airport', city: 'Jeddah', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'RX', 'F3', 'BG', 'BS', 'EK', 'QR', 'TK', 'MS', 'PK', 'AI', 'MH', 'GA'] },
+  { code: 'RUH', name: 'King Khalid International Airport', city: 'Riyadh', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'RX', 'F3', 'BG', 'BS', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AF', 'MS'] },
+  { code: 'DMM', name: 'King Fahd International Airport', city: 'Dammam', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'RX', 'F3', 'BG', 'EK', 'QR', 'GF', 'AI', '6E', 'TK'] },
+  { code: 'MED', name: 'Prince Mohammad Bin Abdulaziz Airport', city: 'Madinah', country: 'Saudi Arabia', countryCode: 'SA', region: 'Middle East', airlines: ['SV', 'XY', 'RX', 'F3', 'BG', 'EK', 'QR', 'TK', 'MS', 'PK'] },
   { code: 'MCT', name: 'Muscat International Airport', city: 'Muscat', country: 'Oman', countryCode: 'OM', region: 'Middle East', airlines: ['WY', 'OV', 'BG', 'BS', 'EK', 'QR', 'EY', 'AI', 'IX', 'TK'] },
-  { code: 'KWI', name: 'Kuwait International Airport', city: 'Kuwait City', country: 'Kuwait', countryCode: 'KW', region: 'Middle East', airlines: ['KU', 'J9', 'BG', 'BS', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH'] },
-  { code: 'BAH', name: 'Bahrain International Airport', city: 'Manama', country: 'Bahrain', countryCode: 'BH', region: 'Middle East', airlines: ['GF', 'EK', 'QR', 'EY', 'SV', 'BA', 'TK', 'AI'] },
-  { code: 'AMM', name: 'Queen Alia International Airport', city: 'Amman', country: 'Jordan', countryCode: 'JO', region: 'Middle East', airlines: ['RJ', 'EK', 'QR', 'EY', 'TK', 'LH', 'BA', 'AF'] },
-  { code: 'BEY', name: 'Rafic Hariri International Airport', city: 'Beirut', country: 'Lebanon', countryCode: 'LB', region: 'Middle East', airlines: ['ME', 'EK', 'QR', 'EY', 'TK', 'AF', 'LH'] },
   { code: 'SLL', name: 'Salalah Airport', city: 'Salalah', country: 'Oman', countryCode: 'OM', region: 'Middle East', airlines: ['WY', 'OV', 'QR', 'FZ', 'G9'] },
-
-  // South Asia
-  { code: 'CCU', name: 'Netaji Subhas Chandra Bose International Airport', city: 'Kolkata', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'UK', 'SG', 'IX', 'BG', 'BS', 'VQ', 'EK', 'QR', 'SQ', 'TG', 'UL'] },
-  { code: 'DEL', name: 'Indira Gandhi International Airport', city: 'New Delhi', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'UK', 'SG', 'BG', 'EK', 'QR', 'EY', 'SQ', 'TG', 'BA', 'VS', 'LH', 'AF', 'KL', 'UA', 'AC', 'NH', 'JL'] },
-  { code: 'BOM', name: 'Chhatrapati Shivaji Maharaj International Airport', city: 'Mumbai', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'UK', 'SG', 'EK', 'QR', 'EY', 'SQ', 'BA', 'VS', 'LH', 'AF', 'KL', 'DL', 'CX'] },
-  { code: 'MAA', name: 'Chennai International Airport', city: 'Chennai', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'BS', 'EK', 'QR', 'SQ', 'MH', 'AK', 'UL', 'BA', 'LH'] },
-  { code: 'BLR', name: 'Kempegowda International Airport', city: 'Bengaluru', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'EK', 'QR', 'EY', 'SQ', 'MH', 'BA', 'LH', 'AF', 'KL', 'JL', 'CX'] },
-  { code: 'HYD', name: 'Rajiv Gandhi International Airport', city: 'Hyderabad', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'EK', 'QR', 'EY', 'SQ', 'MH', 'BA', 'LH'] },
+  { code: 'KWI', name: 'Kuwait International Airport', city: 'Kuwait City', country: 'Kuwait', countryCode: 'KW', region: 'Middle East', airlines: ['J9', 'KU', 'BG', 'BS', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH'] },
+  { code: 'BAH', name: 'Bahrain International Airport', city: 'Manama', country: 'Bahrain', countryCode: 'BH', region: 'Middle East', airlines: ['ES*', 'GF', 'EK', 'QR', 'EY', 'SV', 'BA', 'TK', 'AI'] },
+  { code: 'AMM', name: 'Queen Alia International Airport', city: 'Amman', country: 'Jordan', countryCode: 'JO', region: 'Middle East', airlines: ['R5', 'RJ', 'EK', 'QR', 'EY', 'TK', 'LH', 'BA', 'AF'] },
+  { code: 'BEY', name: 'Rafic Hariri International Airport', city: 'Beirut', country: 'Lebanon', countryCode: 'LB', region: 'Middle East', airlines: ['ME', 'EK', 'QR', 'EY', 'TK', 'AF', 'LH'] },
+  { code: 'IKA', name: 'Imam Khomeini International Airport', city: 'Tehran', country: 'Iran', countryCode: 'IR', region: 'Middle East', airlines: ['IR', 'B9', 'EP', 'QR', 'EK', 'FZ', 'TK'] },
+  { code: 'BGW', name: 'Baghdad International Airport', city: 'Baghdad', country: 'Iraq', countryCode: 'IQ', region: 'Middle East', airlines: ['IF', 'QR', 'EK', 'FZ', 'TK', 'RJ', 'ME'] },
+  { code: 'TLV', name: 'Ben Gurion Airport', city: 'Tel Aviv', country: 'Israel', countryCode: 'IL', region: 'Middle East', airlines: ['IZ', '5C', 'LY', '6H', 'BA', 'LH', 'AF', 'KL', 'UA', 'DL', 'ET'] },
+  { code: 'DAM', name: 'Damascus International Airport', city: 'Damascus', country: 'Syria', countryCode: 'SY', region: 'Middle East', airlines: ['RB', 'ME', 'RJ'] },
+  { code: 'CCU', name: 'Netaji Subhas Chandra Bose International Airport', city: 'Kolkata', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'IX', 'QP', 'SG', 'UK', 'BG', 'BS', 'VQ', '2A', 'EK', 'QR', 'SQ', 'TG', 'UL', 'KB'] },
+  { code: 'DEL', name: 'Indira Gandhi International Airport', city: 'New Delhi', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'IX', 'QP', 'SG', 'UK', 'BG', 'EK', 'QR', 'EY', 'SQ', 'TG', 'BA', 'VS', 'LH', 'AF', 'KL', 'UA', 'AC', 'NH', 'JL', 'ET'] },
+  { code: 'BOM', name: 'Chhatrapati Shivaji Maharaj International Airport', city: 'Mumbai', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'IX', 'QP', 'SG', 'UK', 'EK', 'QR', 'EY', 'SQ', 'BA', 'VS', 'LH', 'AF', 'KL', 'DL', 'CX', 'ET'] },
+  { code: 'MAA', name: 'Chennai International Airport', city: 'Chennai', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'IX', 'QP', 'SG', 'UK', 'BS', 'EK', 'QR', 'SQ', 'MH', 'AK', 'UL', 'BA', 'LH'] },
+  { code: 'BLR', name: 'Kempegowda International Airport', city: 'Bengaluru', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'IX', 'QP', 'SG', 'UK', 'EK', 'QR', 'EY', 'SQ', 'MH', 'BA', 'LH', 'AF', 'KL', 'JL', 'CX'] },
+  { code: 'HYD', name: 'Rajiv Gandhi International Airport', city: 'Hyderabad', country: 'India', countryCode: 'IN', region: 'South Asia', airlines: ['AI', '6E', 'IX', 'QP', 'SG', 'UK', 'EK', 'QR', 'EY', 'SQ', 'MH', 'BA', 'LH'] },
   { code: 'CMB', name: 'Bandaranaike International Airport', city: 'Colombo', country: 'Sri Lanka', countryCode: 'LK', region: 'South Asia', airlines: ['UL', 'SQ', 'MH', 'AK', 'EK', 'QR', 'EY', 'TK', 'AI', '6E'] },
   { code: 'MLE', name: 'Velana International Airport', city: 'Male', country: 'Maldives', countryCode: 'MV', region: 'South Asia', airlines: ['BS', 'UL', 'SQ', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AI', '6E'] },
-  { code: 'KTM', name: 'Tribhuvan International Airport', city: 'Kathmandu', country: 'Nepal', countryCode: 'NP', region: 'South Asia', airlines: ['BG', 'AI', '6E', 'QR', 'FZ', 'G9', 'TK', 'TG', 'SQ', 'MH', 'CZ', 'CA'] },
+  { code: 'KTM', name: 'Tribhuvan International Airport', city: 'Kathmandu', country: 'Nepal', countryCode: 'NP', region: 'South Asia', airlines: ['H9', 'BG', 'AI', '6E', 'QR', 'FZ', 'G9', 'TK', 'TG', 'SQ', 'MH', 'CZ', 'CA'] },
   { code: 'KHI', name: 'Jinnah International Airport', city: 'Karachi', country: 'Pakistan', countryCode: 'PK', region: 'South Asia', airlines: ['PK', 'PA', 'EK', 'QR', 'EY', 'SV', 'TK', 'FZ', 'G9'] },
   { code: 'LHE', name: 'Allama Iqbal International Airport', city: 'Lahore', country: 'Pakistan', countryCode: 'PK', region: 'South Asia', airlines: ['PK', 'PA', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'VS'] },
   { code: 'ISB', name: 'Islamabad International Airport', city: 'Islamabad', country: 'Pakistan', countryCode: 'PK', region: 'South Asia', airlines: ['PK', 'PA', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'VS'] },
-  { code: 'PBH', name: 'Paro International Airport', city: 'Paro', country: 'Bhutan', countryCode: 'BT', region: 'South Asia', airlines: ['BG', 'AI'] },
-
-  // Asia Pacific
+  { code: 'PBH', name: 'Paro International Airport', city: 'Paro', country: 'Bhutan', countryCode: 'BT', region: 'South Asia', airlines: ['KB', 'BG', 'AI'] },
+  { code: 'KBL', name: 'Kabul International Airport', city: 'Kabul', country: 'Afghanistan', countryCode: 'AF', region: 'South Asia', airlines: ['RQ', 'FZ', 'G9', 'TK'] },
   { code: 'SIN', name: 'Singapore Changi Airport', city: 'Singapore', country: 'Singapore', countryCode: 'SG', region: 'Asia Pacific', airlines: ['SQ', 'TR', 'BG', 'BS', 'MH', 'AK', 'TG', 'CX', 'JL', 'NH', 'BA', 'QF', 'LH', 'AF', 'KL', 'UA', 'EK', 'QR'] },
-  { code: 'KUL', name: 'Kuala Lumpur International Airport', city: 'Kuala Lumpur', country: 'Malaysia', countryCode: 'MY', region: 'Asia Pacific', airlines: ['MH', 'OD', 'AK', 'BG', 'BS', 'SQ', 'TG', 'EK', 'QR', 'EY', 'TK', 'BA', 'KL', 'CX', 'JL'] },
+  { code: 'KUL', name: 'Kuala Lumpur International Airport', city: 'Kuala Lumpur', country: 'Malaysia', countryCode: 'MY', region: 'Asia Pacific', airlines: ['MH', 'AK', 'OD', 'BG', 'BS', 'SQ', 'TG', 'EK', 'QR', 'EY', 'TK', 'BA', 'KL', 'CX', 'JL'] },
   { code: 'PEN', name: 'Penang International Airport', city: 'Penang', country: 'Malaysia', countryCode: 'MY', region: 'Asia Pacific', airlines: ['MH', 'AK', 'OD', 'SQ', 'TR', 'TG', 'CX'] },
-  { code: 'BKK', name: 'Suvarnabhumi Airport', city: 'Bangkok', country: 'Thailand', countryCode: 'TH', region: 'Asia Pacific', airlines: ['TG', 'PG', 'BG', 'BS', 'SQ', 'MH', 'EK', 'QR', 'EY', 'TK', 'LH', 'LX', 'OS', 'AF', 'KL', 'CX', 'JL', 'NH', 'KE'] },
-  { code: 'DMK', name: 'Don Mueang International Airport', city: 'Bangkok', country: 'Thailand', countryCode: 'TH', region: 'Asia Pacific', airlines: ['FD', 'SL', 'AK', 'OD', 'TR', 'VJ'] },
-  { code: 'HKT', name: 'Phuket International Airport', city: 'Phuket', country: 'Thailand', countryCode: 'TH', region: 'Asia Pacific', airlines: ['TG', 'PG', 'FD', 'SQ', 'MH', 'AK', 'EK', 'QR', 'EY'] },
-  { code: 'CAN', name: 'Guangzhou Baiyun International Airport', city: 'Guangzhou', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['CZ', 'BG', 'BS', 'MU', 'CA', 'SQ', 'TG', 'EK', 'QR', 'TK', 'AF', 'ET'] },
-  { code: 'PEK', name: 'Beijing Capital International Airport', city: 'Beijing', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['CA', 'HU', 'MU', 'CZ', 'SQ', 'EK', 'QR', 'LH', 'AF', 'KL', 'JL', 'NH', 'KE', 'UA', 'AC'] },
-  { code: 'PKX', name: 'Beijing Daxing International Airport', city: 'Beijing', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['CZ', 'MU', 'CA', 'BA', 'QR', 'EY', 'MH'] },
-  { code: 'PVG', name: 'Shanghai Pudong International Airport', city: 'Shanghai', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['MU', 'CA', 'CZ', 'SQ', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'BA', 'VS', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA'] },
-  { code: 'KMG', name: 'Kunming Changshui International Airport', city: 'Kunming', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['MU', 'CZ', 'CA', 'TG', 'SQ'] },
-  { code: 'HKG', name: 'Hong Kong International Airport', city: 'Hong Kong', country: 'Hong Kong', countryCode: 'HK', region: 'Asia Pacific', airlines: ['CX', 'HX', 'SQ', 'TG', 'MH', 'JL', 'NH', 'KE', 'EK', 'QR', 'BA', 'LH', 'LX', 'AF', 'KL', 'UA', 'AC', 'QF'] },
-  { code: 'NRT', name: 'Narita International Airport', city: 'Tokyo', country: 'Japan', countryCode: 'JP', region: 'Asia Pacific', airlines: ['JL', 'NH', 'BG', 'SQ', 'TG', 'MH', 'CX', 'KE', 'OZ', 'EK', 'QR', 'ET', 'AA', 'DL', 'UA', 'AC', 'QF'] },
-  { code: 'HND', name: 'Tokyo Haneda Airport', city: 'Tokyo', country: 'Japan', countryCode: 'JP', region: 'Asia Pacific', airlines: ['JL', 'NH', 'SQ', 'TG', 'CX', 'KE', 'OZ', 'EK', 'QR', 'BA', 'LH', 'AF', 'AY', 'AA', 'DL', 'UA', 'AC', 'QF'] },
-  { code: 'KIX', name: 'Kansai International Airport', city: 'Osaka', country: 'Japan', countryCode: 'JP', region: 'Asia Pacific', airlines: ['JL', 'NH', 'SQ', 'TG', 'MH', 'CX', 'KE', 'OZ', 'EK', 'QR', 'AF', 'KL'] },
-  { code: 'ICN', name: 'Incheon International Airport', city: 'Seoul', country: 'South Korea', countryCode: 'KR', region: 'Asia Pacific', airlines: ['KE', 'OZ', 'SQ', 'TG', 'MH', 'CX', 'JL', 'NH', 'EK', 'QR', 'EY', 'TK', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC', 'QF'] },
-  { code: 'TPE', name: 'Taiwan Taoyuan International Airport', city: 'Taipei', country: 'Taiwan', countryCode: 'TW', region: 'Asia Pacific', airlines: ['BR', 'CI', 'CX', 'SQ', 'TG', 'MH', 'JL', 'NH', 'KE', 'EK', 'TK', 'KL', 'UA', 'AC'] },
-  { code: 'SGN', name: 'Tan Son Nhat International Airport', city: 'Ho Chi Minh City', country: 'Vietnam', countryCode: 'VN', region: 'Asia Pacific', airlines: ['VN', 'VJ', 'SQ', 'TG', 'MH', 'AK', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'TK', 'AF'] },
-  { code: 'HAN', name: 'Noi Bai International Airport', city: 'Hanoi', country: 'Vietnam', countryCode: 'VN', region: 'Asia Pacific', airlines: ['VN', 'VJ', 'SQ', 'TG', 'MH', 'AK', 'CX', 'JL', 'NH', 'KE', 'QR', 'TK'] },
-  { code: 'MNL', name: 'Ninoy Aquino International Airport', city: 'Manila', country: 'Philippines', countryCode: 'PH', region: 'Asia Pacific', airlines: ['PR', 'SQ', 'MH', 'TG', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'EY', 'SV', 'TK', 'KL', 'UA', 'QF'] },
-  { code: 'CGK', name: 'Soekarno-Hatta International Airport', city: 'Jakarta', country: 'Indonesia', countryCode: 'ID', region: 'Asia Pacific', airlines: ['GA', 'ID', 'SQ', 'MH', 'AK', 'TG', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'EY', 'SV', 'TK', 'KL', 'QF'] },
-  { code: 'DPS', name: 'Ngurah Rai International Airport', city: 'Bali (Denpasar)', country: 'Indonesia', countryCode: 'ID', region: 'Asia Pacific', airlines: ['GA', 'ID', 'SQ', 'MH', 'AK', 'TG', 'CX', 'KE', 'EK', 'QR', 'TK', 'KL', 'QF', 'VA'] },
+  { code: 'BKK', name: 'Suvarnabhumi Airport', city: 'Bangkok', country: 'Thailand', countryCode: 'TH', region: 'Asia Pacific', airlines: ['TG', 'PG', 'DD', 'FD', 'SL', 'BG', 'BS', 'SQ', 'MH', 'EK', 'QR', 'EY', 'TK', 'LH', 'LX', 'OS', 'AF', 'KL', 'CX', 'JL', 'NH', 'KE'] },
+  { code: 'DMK', name: 'Don Mueang International Airport', city: 'Bangkok', country: 'Thailand', countryCode: 'TH', region: 'Asia Pacific', airlines: ['TG', 'PG', 'DD', 'FD', 'SL', 'AK', 'OD', 'TR', 'VJ'] },
+  { code: 'HKT', name: 'Phuket International Airport', city: 'Phuket', country: 'Thailand', countryCode: 'TH', region: 'Asia Pacific', airlines: ['TG', 'PG', 'DD', 'FD', 'SL', 'SQ', 'MH', 'AK', 'EK', 'QR', 'EY'] },
+  { code: 'CAN', name: 'Guangzhou Baiyun International Airport', city: 'Guangzhou', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'BG', 'BS', 'SQ', 'TG', 'EK', 'QR', 'TK', 'AF', 'ET'] },
+  { code: 'PEK', name: 'Beijing Capital International Airport', city: 'Beijing', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'SQ', 'EK', 'QR', 'LH', 'AF', 'KL', 'JL', 'NH', 'KE', 'UA', 'AC'] },
+  { code: 'PKX', name: 'Beijing Daxing International Airport', city: 'Beijing', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'BA', 'QR', 'EY', 'MH'] },
+  { code: 'PVG', name: 'Shanghai Pudong International Airport', city: 'Shanghai', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'SQ', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'BA', 'VS', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA'] },
+  { code: 'KMG', name: 'Kunming Changshui International Airport', city: 'Kunming', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'TG', 'SQ'] },
+  { code: 'TFU', name: 'Chengdu Tianfu International Airport', city: 'Chengdu', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'QR', 'TG', 'SQ', 'ET'] },
+  { code: 'SZX', name: 'Shenzhen Bao\'an International Airport', city: 'Shenzhen', country: 'China', countryCode: 'CN', region: 'Asia Pacific', airlines: ['9H', 'CA', 'GT', 'JD', 'EU', 'CK', 'MU', 'G5', 'CF', 'CZ', 'KN', 'FU', 'GX', 'HU', 'NS', 'JG', 'HO', 'KY', 'GJ', '8L', 'BK', 'QW', 'DR', 'O3', 'SC', 'FM', 'ZH', '3U', 'Y8', 'GS', 'UQ', 'PN', 'MF', 'TV', 'YG', 'SQ', 'MH', 'KE', 'EK'] },
+  { code: 'HKG', name: 'Hong Kong International Airport', city: 'Hong Kong', country: 'Hong Kong (SAR)', countryCode: 'HK', region: 'Asia Pacific', airlines: ['CX', 'LD', 'HB', 'RH', 'HX', 'UO', 'SQ', 'TG', 'MH', 'JL', 'NH', 'KE', 'EK', 'QR', 'BA', 'LH', 'LX', 'AF', 'KL', 'UA', 'AC', 'QF'] },
+  { code: 'MFM', name: 'Macau International Airport', city: 'Macau', country: 'Macao (SAR)', countryCode: 'MO', region: 'Asia Pacific', airlines: ['NX', 'AK', 'BR', 'SQ', 'TG', 'KE', 'PR'] },
+  { code: 'NRT', name: 'Narita International Airport', city: 'Tokyo', country: 'Japan', countryCode: 'JP', region: 'Asia Pacific', airlines: ['JL', 'NH', 'NU', 'KZ', 'BG', 'SQ', 'TG', 'MH', 'CX', 'KE', 'OZ', 'EK', 'QR', 'ET', 'AA', 'DL', 'UA', 'AC', 'QF'] },
+  { code: 'HND', name: 'Tokyo Haneda Airport', city: 'Tokyo', country: 'Japan', countryCode: 'JP', region: 'Asia Pacific', airlines: ['JL', 'NH', 'NU', 'KZ', 'SQ', 'TG', 'CX', 'KE', 'OZ', 'EK', 'QR', 'BA', 'LH', 'AF', 'AY', 'AA', 'DL', 'UA', 'AC', 'QF'] },
+  { code: 'KIX', name: 'Kansai International Airport', city: 'Osaka', country: 'Japan', countryCode: 'JP', region: 'Asia Pacific', airlines: ['JL', 'NH', 'NU', 'KZ', 'SQ', 'TG', 'MH', 'CX', 'KE', 'OZ', 'EK', 'QR', 'AF', 'KL'] },
+  { code: 'ICN', name: 'Incheon International Airport', city: 'Seoul', country: 'South Korea', countryCode: 'KR', region: 'Asia Pacific', airlines: ['KE', 'KJ', 'YP', 'OZ', 'ZE', '7C', 'LJ', 'TW', 'SQ', 'TG', 'MH', 'CX', 'JL', 'NH', 'EK', 'QR', 'EY', 'TK', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC', 'QF'] },
+  { code: 'GMP', name: 'Gimpo International Airport', city: 'Seoul', country: 'South Korea', countryCode: 'KR', region: 'Asia Pacific', airlines: ['KE', 'KJ', 'YP', 'OZ', 'ZE', '7C', 'LJ', 'TW', 'JL', 'NH', 'BR', 'CI'] },
+  { code: 'TPE', name: 'Taiwan Taoyuan International Airport', city: 'Taipei', country: 'Chinese Taipei', countryCode: 'TW', region: 'Asia Pacific', airlines: ['CI', 'BR', 'AE', 'JX', 'B7', 'CX', 'SQ', 'TG', 'MH', 'JL', 'NH', 'KE', 'EK', 'TK', 'KL', 'UA', 'AC'] },
+  { code: 'SGN', name: 'Tan Son Nhat International Airport', city: 'Ho Chi Minh City', country: 'Viet Nam', countryCode: 'VN', region: 'Asia Pacific', airlines: ['QH', 'VJ', 'VN', 'SQ', 'TG', 'MH', 'AK', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'TK', 'AF'] },
+  { code: 'HAN', name: 'Noi Bai International Airport', city: 'Hanoi', country: 'Viet Nam', countryCode: 'VN', region: 'Asia Pacific', airlines: ['QH', 'VJ', 'VN', 'SQ', 'TG', 'MH', 'AK', 'CX', 'JL', 'NH', 'KE', 'QR', 'TK'] },
+  { code: 'MNL', name: 'Ninoy Aquino International Airport', city: 'Manila', country: 'Philippines', countryCode: 'PH', region: 'Asia Pacific', airlines: ['5J', '2P', 'PR', 'SQ', 'MH', 'TG', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'EY', 'SV', 'TK', 'KL', 'UA', 'QF'] },
+  { code: 'CEB', name: 'Mactan–Cebu International Airport', city: 'Cebu', country: 'Philippines', countryCode: 'PH', region: 'Asia Pacific', airlines: ['5J', '2P', 'PR', 'SQ', 'KE', 'OZ', 'CX', 'EK'] },
+  { code: 'CGK', name: 'Soekarno-Hatta International Airport', city: 'Jakarta', country: 'Indonesia', countryCode: 'ID', region: 'Asia Pacific', airlines: ['0B', 'ID', 'QG', 'GA', 'JT', 'SQ', 'MH', 'AK', 'TG', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'EY', 'SV', 'TK', 'KL', 'QF'] },
+  { code: 'DPS', name: 'Ngurah Rai International Airport', city: 'Bali (Denpasar)', country: 'Indonesia', countryCode: 'ID', region: 'Asia Pacific', airlines: ['0B', 'ID', 'QG', 'GA', 'JT', 'SQ', 'MH', 'AK', 'TG', 'CX', 'KE', 'EK', 'QR', 'TK', 'KL', 'QF', 'VA'] },
   { code: 'BWN', name: 'Brunei International Airport', city: 'Bandar Seri Begawan', country: 'Brunei', countryCode: 'BN', region: 'Asia Pacific', airlines: ['BI', 'SQ', 'MH', 'AK'] },
-  { code: 'SYD', name: 'Sydney Kingsford Smith Airport', city: 'Sydney', country: 'Australia', countryCode: 'AU', region: 'Asia Pacific', airlines: ['QF', 'VA', 'SQ', 'MH', 'TG', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'EY', 'BA', 'UA', 'AC', 'AA', 'DL', 'NZ'] },
-  { code: 'MEL', name: 'Melbourne Airport', city: 'Melbourne', country: 'Australia', countryCode: 'AU', region: 'Asia Pacific', airlines: ['QF', 'VA', 'SQ', 'MH', 'TG', 'CX', 'JL', 'EK', 'QR', 'EY', 'TK', 'UA', 'NZ'] },
+  { code: 'PNH', name: 'Phnom Penh International Airport', city: 'Phnom Penh', country: 'Cambodia', countryCode: 'KH', region: 'Asia Pacific', airlines: ['K6', 'KR', 'SQ', 'MH', 'AK', 'TG', 'CZ', 'VN'] },
+  { code: 'VTE', name: 'Wattay International Airport', city: 'Vientiane', country: 'Laos', countryCode: 'LA', region: 'Asia Pacific', airlines: ['QV', 'TG', 'VN', 'AK', 'CZ'] },
+  { code: 'RGN', name: 'Yangon International Airport', city: 'Yangon', country: 'Myanmar', countryCode: 'MM', region: 'Asia Pacific', airlines: ['8M', 'UB', 'SQ', 'TG', 'MH', 'AK', 'BG'] },
+  { code: 'FNJ', name: 'Pyongyang Sunan International Airport', city: 'Pyongyang', country: 'North Korea', countryCode: 'KP', region: 'Asia Pacific', airlines: ['JS', 'CA'] },
+  { code: 'UBN', name: 'Chinggis Khaan International Airport', city: 'Ulaanbaatar', country: 'Mongolia', countryCode: 'MN', region: 'Asia Pacific', airlines: ['M0', 'OM', 'KE', 'OZ', 'TK', 'CA'] },
+  { code: 'ALA', name: 'Almaty International Airport', city: 'Almaty', country: 'Kazakhstan', countryCode: 'KZ', region: 'Asia Pacific', airlines: ['KC', 'FS', 'IQ', 'DV', 'TK', 'QR', 'LH', 'CZ'] },
+  { code: 'NQZ', name: 'Nursultan Nazarbayev International Airport', city: 'Astana', country: 'Kazakhstan', countryCode: 'KZ', region: 'Asia Pacific', airlines: ['KC', 'FS', 'IQ', 'DV', 'TK', 'FZ', 'LH'] },
+  { code: 'TAS', name: 'Tashkent International Airport', city: 'Tashkent', country: 'Uzbekistan', countryCode: 'UZ', region: 'Asia Pacific', airlines: ['HY', 'TK', 'QR', 'FZ', 'KE', 'SU'] },
+  { code: 'DYU', name: 'Dushanbe International Airport', city: 'Dushanbe', country: 'Tajikistan', countryCode: 'TJ', region: 'Asia Pacific', airlines: ['SZ', 'TK', 'FZ', 'KC'] },
+  { code: 'GYD', name: 'Heydar Aliyev International Airport', city: 'Baku', country: 'Azerbaijan', countryCode: 'AZ', region: 'Asia Pacific', airlines: ['J2', '7L', 'TK', 'QR', 'FZ', 'LH'] },
+  { code: 'SYD', name: 'Sydney Kingsford Smith Airport', city: 'Sydney', country: 'Australia', countryCode: 'AU', region: 'Asia Pacific', airlines: ['QF', 'FC', 'ON', 'VA', 'SQ', 'MH', 'TG', 'CX', 'JL', 'NH', 'KE', 'EK', 'QR', 'EY', 'BA', 'UA', 'AC', 'AA', 'DL', 'NZ'] },
+  { code: 'MEL', name: 'Melbourne Airport', city: 'Melbourne', country: 'Australia', countryCode: 'AU', region: 'Asia Pacific', airlines: ['QF', 'FC', 'ON', 'VA', 'SQ', 'MH', 'TG', 'CX', 'JL', 'EK', 'QR', 'EY', 'TK', 'UA', 'NZ'] },
+  { code: 'BNE', name: 'Brisbane Airport', city: 'Brisbane', country: 'Australia', countryCode: 'AU', region: 'Asia Pacific', airlines: ['QF', 'FC', 'ON', 'VA', 'SQ', 'CX', 'EK', 'QR', 'NZ', 'FJ', 'UA'] },
   { code: 'AKL', name: 'Auckland Airport', city: 'Auckland', country: 'New Zealand', countryCode: 'NZ', region: 'Asia Pacific', airlines: ['NZ', 'QF', 'SQ', 'MH', 'CX', 'EK', 'QR', 'AA', 'DL', 'UA', 'AC', 'FJ'] },
-
-  // Europe
-  { code: 'LHR', name: 'London Heathrow Airport', city: 'London', country: 'United Kingdom', countryCode: 'GB', region: 'Europe', airlines: ['BA', 'VS', 'BG', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TG', 'MH', 'TK', 'LH', 'LX', 'OS', 'AF', 'KL', 'IB', 'AY', 'SK', 'TP', 'EI', 'AA', 'DL', 'UA', 'AC', 'QF', 'CX', 'JL', 'NH', 'AI'] },
-  { code: 'LGW', name: 'London Gatwick Airport', city: 'London', country: 'United Kingdom', countryCode: 'GB', region: 'Europe', airlines: ['BA', 'EK', 'QR', 'TK', 'U2', 'W6', 'TP', 'CA', 'MU', 'WS'] },
-  { code: 'MAN', name: 'Manchester Airport', city: 'Manchester', country: 'United Kingdom', countryCode: 'GB', region: 'Europe', airlines: ['BA', 'VS', 'BG', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'LH', 'AF', 'KL', 'FR', 'U2'] },
-  { code: 'IST', name: 'Istanbul Airport', city: 'Istanbul', country: 'Turkey', countryCode: 'TR', region: 'Europe', airlines: ['TK', 'EK', 'QR', 'SV', 'SQ', 'MH', 'BA', 'LH', 'AF', 'KL', 'AZ', 'LO', 'KE'] },
-  { code: 'SAW', name: 'Sabiha Gokcen International Airport', city: 'Istanbul', country: 'Turkey', countryCode: 'TR', region: 'Europe', airlines: ['PC', 'TK', 'FZ', 'G9', 'J9', 'XY', 'QR', 'EK'] },
-  { code: 'CDG', name: 'Paris Charles de Gaulle Airport', city: 'Paris', country: 'France', countryCode: 'FR', region: 'Europe', airlines: ['AF', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TG', 'CX', 'JL', 'NH', 'KE', 'TK', 'LH', 'BA', 'KL', 'AA', 'DL', 'UA', 'AC', 'AI'] },
-  { code: 'FRA', name: 'Frankfurt Airport', city: 'Frankfurt', country: 'Germany', countryCode: 'DE', region: 'Europe', airlines: ['LH', 'SQ', 'TG', 'CX', 'JL', 'NH', 'KE', 'OZ', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'AF', 'KL', 'UA', 'AC', 'AA', 'DL', 'AI'] },
-  { code: 'MUC', name: 'Munich Airport', city: 'Munich', country: 'Germany', countryCode: 'DE', region: 'Europe', airlines: ['LH', 'SQ', 'TG', 'NH', 'EK', 'QR', 'EY', 'TK', 'BA', 'AF', 'KL', 'UA', 'AC', 'DL'] },
-  { code: 'AMS', name: 'Amsterdam Airport Schiphol', city: 'Amsterdam', country: 'Netherlands', countryCode: 'NL', region: 'Europe', airlines: ['KL', 'EK', 'QR', 'EY', 'SQ', 'CX', 'KE', 'TK', 'BA', 'LH', 'AF', 'DL', 'UA', 'AC', 'AI'] },
-  { code: 'FCO', name: 'Leonardo da Vinci–Fiumicino Airport', city: 'Rome', country: 'Italy', countryCode: 'IT', region: 'Europe', airlines: ['AZ', 'BG', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TG', 'TK', 'BA', 'LH', 'AF', 'KL', 'IB', 'AA', 'DL', 'UA', 'AC'] },
-  { code: 'MXP', name: 'Milan Malpensa Airport', city: 'Milan', country: 'Italy', countryCode: 'IT', region: 'Europe', airlines: ['AZ', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA'] },
-  { code: 'MAD', name: 'Adolfo Suarez Madrid–Barajas Airport', city: 'Madrid', country: 'Spain', countryCode: 'ES', region: 'Europe', airlines: ['IB', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AM', 'LA', 'AV'] },
-  { code: 'BCN', name: 'Josep Tarradellas Barcelona–El Prat Airport', city: 'Barcelona', country: 'Spain', countryCode: 'ES', region: 'Europe', airlines: ['IB', 'EK', 'QR', 'SQ', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC'] },
-  { code: 'ZRH', name: 'Zurich Airport', city: 'Zurich', country: 'Switzerland', countryCode: 'CH', region: 'Europe', airlines: ['LX', 'LH', 'OS', 'EK', 'QR', 'EY', 'SQ', 'TG', 'CX', 'TK', 'BA', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC'] },
-  { code: 'GVA', name: 'Geneva Airport', city: 'Geneva', country: 'Switzerland', countryCode: 'CH', region: 'Europe', airlines: ['LX', 'BA', 'AF', 'KL', 'LH', 'EK', 'QR', 'EY', 'SV', 'TK', 'UA', 'AC'] },
+  { code: 'NAN', name: 'Nadi International Airport', city: 'Nadi', country: 'Fiji', countryCode: 'FJ', region: 'Asia Pacific', airlines: ['FJ', 'QF', 'NZ', 'VA', 'SB', 'PX', 'IE'] },
+  { code: 'POM', name: 'Jacksons International Airport', city: 'Port Moresby', country: 'Papua New Guinea', countryCode: 'PG', region: 'Asia Pacific', airlines: ['PX', 'QF', 'PR', 'FJ'] },
+  { code: 'HIR', name: 'Honiara International Airport', city: 'Honiara', country: 'Solomon Islands', countryCode: 'SB', region: 'Asia Pacific', airlines: ['IE', 'QF', 'FJ', 'PX'] },
+  { code: 'VLI', name: 'Bauerfield International Airport', city: 'Port Vila', country: 'Vanuatu', countryCode: 'VU', region: 'Asia Pacific', airlines: ['NF', 'QF', 'VA', 'NZ', 'FJ', 'SB'] },
+  { code: 'NOU', name: 'La Tontouta International Airport', city: 'Nouméa', country: 'New Caledonia', countryCode: 'NC', region: 'Asia Pacific', airlines: ['TY', 'SB', 'AF', 'QF', 'NZ'] },
+  { code: 'PPT', name: 'Faa\'a International Airport', city: 'Papeete', country: 'French Polynesia', countryCode: 'PF', region: 'Asia Pacific', airlines: ['VT', 'TN', 'AF', 'NZ', 'UA', 'DL'] },
+  { code: 'LHR', name: 'London Heathrow Airport', city: 'London', country: 'United Kingdom', countryCode: 'GB', region: 'Europe', airlines: ['BA', 'D0', 'LM', 'VS', 'U2', 'BG', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TG', 'MH', 'TK', 'LH', 'LX', 'OS', 'AF', 'KL', 'IB', 'AY', 'SK', 'TP', 'EI', 'AA', 'DL', 'UA', 'AC', 'QF', 'CX', 'JL', 'NH', 'AI'] },
+  { code: 'LGW', name: 'London Gatwick Airport', city: 'London', country: 'United Kingdom', countryCode: 'GB', region: 'Europe', airlines: ['BA', 'D0', 'LM', 'VS', 'U2', 'EK', 'QR', 'TK', 'W6', 'TP', 'CA', 'MU', 'WS'] },
+  { code: 'MAN', name: 'Manchester Airport', city: 'Manchester', country: 'United Kingdom', countryCode: 'GB', region: 'Europe', airlines: ['BA', 'D0', 'LM', 'VS', 'U2', 'BG', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'LH', 'AF', 'KL', 'FR'] },
+  { code: 'IST', name: 'Istanbul Airport', city: 'Istanbul', country: 'Türkiye', countryCode: 'TR', region: 'Europe', airlines: ['TK', 'VF', 'B5', 'XC', 'FH', 'MB', '4M', 'PC', '2S', 'XQ', 'TI*', 'GO*', 'EK', 'QR', 'SV', 'SQ', 'MH', 'BA', 'LH', 'AF', 'KL', 'AZ', 'LO', 'KE'] },
+  { code: 'SAW', name: 'Sabiha Gokcen International Airport', city: 'Istanbul', country: 'Türkiye', countryCode: 'TR', region: 'Europe', airlines: ['TK', 'VF', 'B5', 'XC', 'FH', 'MB', '4M', 'PC', '2S', 'XQ', 'TI*', 'GO*', 'FZ', 'G9', 'J9', 'XY', 'QR', 'EK'] },
+  { code: 'AYT', name: 'Antalya Airport', city: 'Antalya', country: 'Türkiye', countryCode: 'TR', region: 'Europe', airlines: ['TK', 'VF', 'B5', 'XC', 'FH', 'MB', '4M', 'PC', '2S', 'XQ', 'TI*', 'GO*', 'LH', 'BA', 'OS', 'LX', 'FZ', 'QR'] },
+  { code: 'CDG', name: 'Paris Charles de Gaulle Airport', city: 'Paris', country: 'France', countryCode: 'FR', region: 'Europe', airlines: ['AF', 'GP', '5O', 'UU', 'XK', '8R', 'CE', 'SS', 'BF', 'B0', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TG', 'CX', 'JL', 'NH', 'KE', 'TK', 'LH', 'BA', 'KL', 'AA', 'DL', 'UA', 'AC', 'AI'] },
+  { code: 'FRA', name: 'Frankfurt Airport', city: 'Frankfurt', country: 'Germany', countryCode: 'DE', region: 'Europe', airlines: ['LH', 'DE', '4Y', 'QY', 'EW', 'ZQ', 'HR*', 'VL', 'CL', 'X3', 'SQ', 'TG', 'CX', 'JL', 'NH', 'KE', 'OZ', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'AF', 'KL', 'UA', 'AC', 'AA', 'DL', 'AI'] },
+  { code: 'MUC', name: 'Munich Airport', city: 'Munich', country: 'Germany', countryCode: 'DE', region: 'Europe', airlines: ['LH', 'DE', '4Y', 'QY', 'EW', 'ZQ', 'HR*', 'VL', 'CL', 'X3', 'SQ', 'TG', 'NH', 'EK', 'QR', 'EY', 'TK', 'BA', 'AF', 'KL', 'UA', 'AC', 'DL'] },
+  { code: 'AMS', name: 'Amsterdam Airport Schiphol', city: 'Amsterdam', country: 'Netherlands', countryCode: 'NL', region: 'Europe', airlines: ['KL', 'MP', 'EK', 'QR', 'EY', 'SQ', 'CX', 'KE', 'TK', 'BA', 'LH', 'AF', 'DL', 'UA', 'AC', 'AI'] },
+  { code: 'FCO', name: 'Leonardo da Vinci–Fiumicino Airport', city: 'Rome', country: 'Italy', countryCode: 'IT', region: 'Europe', airlines: ['XZ', 'EN', 'AZ', 'NO', 'M4', 'BG', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TG', 'TK', 'BA', 'LH', 'AF', 'KL', 'IB', 'AA', 'DL', 'UA', 'AC'] },
+  { code: 'MXP', name: 'Milan Malpensa Airport', city: 'Milan', country: 'Italy', countryCode: 'IT', region: 'Europe', airlines: ['XZ', 'EN', 'AZ', 'NO', 'M4', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA'] },
+  { code: 'MAD', name: 'Adolfo Suarez Madrid–Barajas Airport', city: 'Madrid', country: 'Spain', countryCode: 'ES', region: 'Europe', airlines: ['UX', 'YW', 'LAV', 'NT', 'IB', 'E9', 'LL', 'PUE', 'P6', 'WT', 'V7', 'VY', 'EB', '2W', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AM', 'LA', 'AV'] },
+  { code: 'BCN', name: 'Josep Tarradellas Barcelona–El Prat Airport', city: 'Barcelona', country: 'Spain', countryCode: 'ES', region: 'Europe', airlines: ['UX', 'YW', 'LAV', 'NT', 'IB', 'E9', 'LL', 'PUE', 'P6', 'WT', 'V7', 'VY', 'EB', '2W', 'EK', 'QR', 'SQ', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC'] },
+  { code: 'ZRH', name: 'Zurich Airport', city: 'Zurich', country: 'Switzerland', countryCode: 'CH', region: 'Europe', airlines: ['CS', 'WK', 'LX', 'LH', 'OS', 'EK', 'QR', 'EY', 'SQ', 'TG', 'CX', 'TK', 'BA', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC'] },
+  { code: 'GVA', name: 'Geneva Airport', city: 'Geneva', country: 'Switzerland', countryCode: 'CH', region: 'Europe', airlines: ['CS', 'WK', 'LX', 'BA', 'AF', 'KL', 'LH', 'EK', 'QR', 'EY', 'SV', 'TK', 'UA', 'AC'] },
   { code: 'VIE', name: 'Vienna International Airport', city: 'Vienna', country: 'Austria', countryCode: 'AT', region: 'Europe', airlines: ['OS', 'LH', 'LX', 'EK', 'QR', 'EY', 'BR', 'CA', 'NH', 'KE', 'TK', 'BA', 'AF', 'KL', 'AC'] },
-  { code: 'BRU', name: 'Brussels Airport', city: 'Brussels', country: 'Belgium', countryCode: 'BE', region: 'Europe', airlines: ['SN', 'LH', 'EK', 'QR', 'EY', 'NH', 'TG', 'TK', 'BA', 'AF', 'KL', 'UA', 'AC', 'DL'] },
-  { code: 'LIS', name: 'Humberto Delgado Airport', city: 'Lisbon', country: 'Portugal', countryCode: 'PT', region: 'Europe', airlines: ['TP', 'IB', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC', 'LA'] },
-  { code: 'DUB', name: 'Dublin Airport', city: 'Dublin', country: 'Ireland', countryCode: 'IE', region: 'Europe', airlines: ['EI', 'FR', 'BA', 'LH', 'AF', 'KL', 'EK', 'QR', 'EY', 'TK', 'AA', 'DL', 'UA', 'AC'] },
-  { code: 'HEL', name: 'Helsinki-Vantaa Airport', city: 'Helsinki', country: 'Finland', countryCode: 'FI', region: 'Europe', airlines: ['AY', 'SK', 'LH', 'BA', 'AF', 'KL', 'QR', 'TK', 'JL'] },
-  { code: 'ARN', name: 'Stockholm Arlanda Airport', city: 'Stockholm', country: 'Sweden', countryCode: 'SE', region: 'Europe', airlines: ['SK', 'AY', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK', 'TG', 'UA', 'DL'] },
-  { code: 'CPH', name: 'Copenhagen Airport', city: 'Copenhagen', country: 'Denmark', countryCode: 'DK', region: 'Europe', airlines: ['SK', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'SQ', 'TG', 'TK', 'AA', 'DL', 'AC'] },
-  { code: 'OSL', name: 'Oslo Airport', city: 'Oslo', country: 'Norway', countryCode: 'NO', region: 'Europe', airlines: ['SK', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK', 'TG'] },
+  { code: 'BRU', name: 'Brussels Airport', city: 'Brussels', country: 'Belgium', countryCode: 'BE', region: 'Europe', airlines: ['3V', 'SN', 'X7', 'LH', 'EK', 'QR', 'EY', 'NH', 'TG', 'TK', 'BA', 'AF', 'KL', 'UA', 'AC', 'DL'] },
+  { code: 'LIS', name: 'Humberto Delgado Airport', city: 'Lisbon', country: 'Portugal', countryCode: 'PT', region: 'Europe', airlines: ['S4', 'YU', '5K*', '6O', 'NI*', 'SP', 'TP', 'WI', 'IB', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC', 'LA'] },
+  { code: 'DUB', name: 'Dublin Airport', city: 'Dublin', country: 'Ireland', countryCode: 'IE', region: 'Europe', airlines: ['5H', 'EI', 'WX', 'FR', 'BA', 'LH', 'AF', 'KL', 'EK', 'QR', 'EY', 'TK', 'AA', 'DL', 'UA', 'AC'] },
+  { code: 'HEL', name: 'Helsinki-Vantaa Airport', city: 'Helsinki', country: 'Finland', countryCode: 'FI', region: 'Europe', airlines: ['AY', 'N7', 'SK', 'LH', 'BA', 'AF', 'KL', 'QR', 'TK', 'JL'] },
+  { code: 'ARN', name: 'Stockholm Arlanda Airport', city: 'Stockholm', country: 'Sweden', countryCode: 'SE', region: 'Europe', airlines: ['TF*', 'HP', 'SK', 'AY', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK', 'TG', 'UA', 'DL'] },
+  { code: 'CPH', name: 'Copenhagen Airport', city: 'Copenhagen', country: 'Denmark', countryCode: 'DK', region: 'Europe', airlines: ['W2', 'JP*', 'SK', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'SQ', 'TG', 'TK', 'AA', 'DL', 'AC'] },
+  { code: 'OSL', name: 'Oslo Airport', city: 'Oslo', country: 'Norway', countryCode: 'NO', region: 'Europe', airlines: ['WF', 'SK', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK', 'TG'] },
   { code: 'WAW', name: 'Warsaw Chopin Airport', city: 'Warsaw', country: 'Poland', countryCode: 'PL', region: 'Europe', airlines: ['LO', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK'] },
-  { code: 'ATH', name: 'Athens International Airport', city: 'Athens', country: 'Greece', countryCode: 'GR', region: 'Europe', airlines: ['EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC'] },
-  { code: 'PRG', name: 'Vaclav Havel Airport Prague', city: 'Prague', country: 'Czech Republic', countryCode: 'CZ', region: 'Europe', airlines: ['LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK', 'KE', 'BR'] },
-
-  // Americas
-  { code: 'JFK', name: 'John F. Kennedy International Airport', city: 'New York', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'BA', 'VS', 'LH', 'LX', 'AF', 'KL', 'CX', 'JL', 'NH', 'KE', 'OZ', 'AI'] },
-  { code: 'EWR', name: 'Newark Liberty International Airport', city: 'Newark / New York', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['UA', 'AC', 'BA', 'VS', 'LH', 'LX', 'OS', 'AF', 'EK', 'SQ', 'TK', 'AI', 'TP'] },
-  { code: 'IAD', name: 'Washington Dulles International Airport', city: 'Washington, D.C.', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['UA', 'AA', 'DL', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'NH', 'KE', 'ET', 'AI'] },
-  { code: 'ORD', name: "O'Hare International Airport", city: 'Chicago', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'UA', 'DL', 'AC', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AF', 'KL', 'JL', 'NH', 'KE', 'AI'] },
-  { code: 'LAX', name: 'Los Angeles International Airport', city: 'Los Angeles', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'AC', 'EK', 'QR', 'SQ', 'CX', 'JL', 'NH', 'KE', 'OZ', 'BR', 'CI', 'QF', 'NZ', 'BA', 'VS', 'LH', 'AF', 'KL', 'TK'] },
-  { code: 'SFO', name: 'San Francisco International Airport', city: 'San Francisco', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['UA', 'AA', 'DL', 'AC', 'EK', 'QR', 'SQ', 'CX', 'JL', 'NH', 'KE', 'BR', 'CI', 'QF', 'NZ', 'BA', 'VS', 'LH', 'AF', 'KL', 'TK', 'AI'] },
-  { code: 'MIA', name: 'Miami International Airport', city: 'Miami', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'EK', 'QR', 'TK', 'BA', 'VS', 'LH', 'AF', 'IB', 'LA', 'AV', 'CM'] },
-  { code: 'DFW', name: 'Dallas/Fort Worth International Airport', city: 'Dallas', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'JL', 'KE', 'QF'] },
-  { code: 'ATL', name: 'Hartsfield–Jackson Atlanta International Airport', city: 'Atlanta', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['DL', 'AA', 'UA', 'QR', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'KE'] },
-  { code: 'BOS', name: 'Boston Logan International Airport', city: 'Boston', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['DL', 'AA', 'UA', 'AC', 'EK', 'QR', 'EY', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'JL', 'KE', 'CX'] },
-  { code: 'YYZ', name: 'Toronto Pearson International Airport', city: 'Toronto', country: 'Canada', countryCode: 'CA', region: 'Americas', airlines: ['AC', 'WS', 'BG', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'CX', 'JL', 'KE', 'BR', 'AI', 'PK'] },
-  { code: 'YVR', name: 'Vancouver International Airport', city: 'Vancouver', country: 'Canada', countryCode: 'CA', region: 'Americas', airlines: ['AC', 'WS', 'SQ', 'CX', 'JL', 'NH', 'KE', 'BR', 'CI', 'BA', 'LH', 'AF', 'KL', 'QF', 'NZ', 'AI'] },
-  { code: 'YUL', name: 'Montréal–Trudeau International Airport', city: 'Montreal', country: 'Canada', countryCode: 'CA', region: 'Americas', airlines: ['AC', 'WS', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'KL', 'LX', 'AT'] },
-  { code: 'MEX', name: 'Mexico City International Airport', city: 'Mexico City', country: 'Mexico', countryCode: 'MX', region: 'Americas', airlines: ['AM', 'AA', 'DL', 'UA', 'AC', 'BA', 'LH', 'AF', 'KL', 'IB', 'LA', 'AV', 'EK', 'NH'] },
-  { code: 'GRU', name: 'São Paulo/Guarulhos International Airport', city: 'São Paulo', country: 'Brazil', countryCode: 'BR', region: 'Americas', airlines: ['LA', 'AV', 'CM', 'AA', 'DL', 'UA', 'AC', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'KL', 'IB', 'TP', 'ET'] },
-
-  // Africa
-  { code: 'CAI', name: 'Cairo International Airport', city: 'Cairo', country: 'Egypt', countryCode: 'EG', region: 'Africa', airlines: ['MS', 'EK', 'QR', 'EY', 'SV', 'G9', 'KU', 'RJ', 'TK', 'BA', 'LH', 'AF', 'KL', 'ET'] },
+  { code: 'ATH', name: 'Athens International Airport', city: 'Athens', country: 'Greece', countryCode: 'GR', region: 'Europe', airlines: ['A3', 'BZ', 'O8', 'OA', 'GQ', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'BA', 'LH', 'AF', 'KL', 'AA', 'DL', 'UA', 'AC'] },
+  { code: 'PRG', name: 'Vaclav Havel Airport Prague', city: 'Prague', country: 'Czechia', countryCode: 'CZ', region: 'Europe', airlines: ['QS', 'LH', 'BA', 'AF', 'KL', 'EK', 'QR', 'TK', 'KE', 'BR'] },
+  { code: 'MSQ', name: 'Minsk National Airport', city: 'Minsk', country: 'Belarus', countryCode: 'BY', region: 'Europe', airlines: ['B2', 'TK', 'FZ', 'SU'] },
+  { code: 'SOF', name: 'Sofia Airport', city: 'Sofia', country: 'Bulgaria', countryCode: 'BG', region: 'Europe', airlines: ['FB', '3E', 'F6*', 'LH', 'OS', 'BA', 'AF', 'TK', 'QR', 'W6'] },
+  { code: 'ZAG', name: 'Franjo Tuđman Airport', city: 'Zagreb', country: 'Croatia', countryCode: 'HR', region: 'Europe', airlines: ['OU', 'LH', 'OS', 'AF', 'KL', 'BA', 'TK', 'QR'] },
+  { code: 'LCA', name: 'Larnaca International Airport', city: 'Larnaca', country: 'Cyprus', countryCode: 'CY', region: 'Europe', airlines: ['CY', 'U8', 'BA', 'LH', 'OS', 'EK', 'QR', 'A3'] },
+  { code: 'FAE', name: 'Vágar Airport', city: 'Sørvágur', country: 'Faroe Islands', countryCode: 'FO', region: 'Europe', airlines: ['RC', 'SK'] },
+  { code: 'TBS', name: 'Shota Rustaveli Tbilisi International Airport', city: 'Tbilisi', country: 'Georgia', countryCode: 'GE', region: 'Europe', airlines: ['D4', 'A9', 'TK', 'QR', 'FZ', 'LH', 'AF'] },
+  { code: 'GOH', name: 'Nuuk Airport', city: 'Nuuk', country: 'Greenland', countryCode: 'GL', region: 'Europe', airlines: ['GL', 'FI'] },
+  { code: 'BUD', name: 'Budapest Ferenc Liszt International Airport', city: 'Budapest', country: 'Hungary', countryCode: 'HU', region: 'Europe', airlines: ['W6', 'LH', 'AF', 'KL', 'BA', 'TK', 'QR', 'EK'] },
+  { code: 'KEF', name: 'Keflavík International Airport', city: 'Reykjavík', country: 'Iceland', countryCode: 'IS', region: 'Europe', airlines: ['CC', 'FI', 'BA', 'LH', 'SK', 'UA', 'DL', 'AC'] },
+  { code: 'RIX', name: 'Riga International Airport', city: 'Riga', country: 'Latvia', countryCode: 'LV', region: 'Europe', airlines: ['BT', 'LH', 'AY', 'TK', 'FR'] },
+  { code: 'VNO', name: 'Vilnius Čiurlionis International Airport', city: 'Vilnius', country: 'Lithuania', countryCode: 'LT', region: 'Europe', airlines: ['X9', 'R6*', 'GW*', 'HN*', 'KJ*', 'LH', 'AY', 'BT', 'SK', 'TK'] },
+  { code: 'LUX', name: 'Luxembourg Airport', city: 'Luxembourg', country: 'Luxembourg', countryCode: 'LU', region: 'Europe', airlines: ['CV', 'LG', 'LH', 'AF', 'KL', 'BA', 'LX'] },
+  { code: 'MLA', name: 'Malta International Airport', city: 'Luqa / Valletta', country: 'Malta', countryCode: 'MT', region: 'Europe', airlines: ['RE', '4X', '3L*', 'KM', 'LYX', 'VO', 'LH', 'BA', 'AF', 'EK', 'QR', 'TK'] },
+  { code: 'RMO', name: 'Chișinău Eugen Doga International Airport', city: 'Chișinău', country: 'Moldova', countryCode: 'MD', region: 'Europe', airlines: ['5F', 'TK', 'OS', 'LO', 'RO'] },
+  { code: 'TGD', name: 'Podgorica Airport', city: 'Podgorica', country: 'Montenegro', countryCode: 'ME', region: 'Europe', airlines: ['4O', 'TK', 'OS', 'JU'] },
+  { code: 'OTP', name: 'Henri Coandă International Airport', city: 'Bucharest', country: 'Romania', countryCode: 'RO', region: 'Europe', airlines: ['V3', 'DN', 'H3', 'RO', 'LH', 'AF', 'KL', 'BA', 'OS', 'TK', 'QR'] },
+  { code: 'SVO', name: 'Sheremetyevo International Airport', city: 'Moscow', country: 'Russia', countryCode: 'RU', region: 'Europe', airlines: ['SU', 'EO', 'Y7', 'N4', 'FV', '7R', 'S7', '5N', 'UT', 'U6', 'TK', 'EK', 'QR', 'CA', 'MU', 'CZ'] },
+  { code: 'BEG', name: 'Belgrade Nikola Tesla Airport', city: 'Belgrade', country: 'Serbia', countryCode: 'RS', region: 'Europe', airlines: ['JU', 'LH', 'AF', 'KL', 'TK', 'QR', 'FZ'] },
+  { code: 'KBP', name: 'Boryspil International Airport', city: 'Kyiv', country: 'Ukraine', countryCode: 'UA', region: 'Europe', airlines: ['PQ', 'LH', 'AF', 'KL', 'TK', 'LO'] },
+  { code: 'JFK', name: 'John F. Kennedy International Airport', city: 'New York', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'EK', 'QR', 'EY', 'SV', 'SQ', 'TK', 'BA', 'VS', 'LH', 'LX', 'AF', 'KL', 'CX', 'JL', 'NH', 'KE', 'OZ', 'AI'] },
+  { code: 'EWR', name: 'Newark Liberty International Airport', city: 'Newark / New York', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'AC', 'BA', 'VS', 'LH', 'LX', 'OS', 'AF', 'EK', 'SQ', 'TK', 'AI', 'TP'] },
+  { code: 'IAD', name: 'Washington Dulles International Airport', city: 'Washington, D.C.', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'NH', 'KE', 'ET', 'AI'] },
+  { code: 'ORD', name: 'O\'Hare International Airport', city: 'Chicago', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'AC', 'EK', 'QR', 'EY', 'TK', 'BA', 'LH', 'AF', 'KL', 'JL', 'NH', 'KE', 'AI'] },
+  { code: 'LAX', name: 'Los Angeles International Airport', city: 'Los Angeles', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'AC', 'EK', 'QR', 'SQ', 'CX', 'JL', 'NH', 'KE', 'OZ', 'BR', 'CI', 'QF', 'NZ', 'BA', 'VS', 'LH', 'AF', 'KL', 'TK'] },
+  { code: 'SFO', name: 'San Francisco International Airport', city: 'San Francisco', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'AC', 'EK', 'QR', 'SQ', 'CX', 'JL', 'NH', 'KE', 'BR', 'CI', 'QF', 'NZ', 'BA', 'VS', 'LH', 'AF', 'KL', 'TK', 'AI'] },
+  { code: 'MIA', name: 'Miami International Airport', city: 'Miami', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'EK', 'QR', 'TK', 'BA', 'VS', 'LH', 'AF', 'IB', 'LA', 'AV', 'CM'] },
+  { code: 'DFW', name: 'Dallas/Fort Worth International Airport', city: 'Dallas', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'JL', 'KE', 'QF'] },
+  { code: 'ATL', name: 'Hartsfield–Jackson Atlanta International Airport', city: 'Atlanta', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'QR', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'KE'] },
+  { code: 'BOS', name: 'Boston Logan International Airport', city: 'Boston', country: 'United States', countryCode: 'US', region: 'Americas', airlines: ['AA', 'DL', 'UA', 'GB', 'AS', 'G4', '5Y', '2D*', 'FX', 'F9', 'G6', 'HA', 'B6', 'N8', 'PO', 'WN', 'SY', '5X', 'AC', 'EK', 'QR', 'EY', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'JL', 'KE', 'CX'] },
+  { code: 'YYZ', name: 'Toronto Pearson International Airport', city: 'Toronto', country: 'Canada', countryCode: 'CA', region: 'Americas', airlines: ['AC', 'TS', 'W8', 'PD', 'WS', 'BG', 'EK', 'QR', 'EY', 'SV', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'CX', 'JL', 'KE', 'BR', 'AI', 'PK'] },
+  { code: 'YVR', name: 'Vancouver International Airport', city: 'Vancouver', country: 'Canada', countryCode: 'CA', region: 'Americas', airlines: ['AC', 'TS', 'W8', 'PD', 'WS', 'SQ', 'CX', 'JL', 'NH', 'KE', 'BR', 'CI', 'BA', 'LH', 'AF', 'KL', 'QF', 'NZ', 'AI'] },
+  { code: 'YUL', name: 'Montréal–Trudeau International Airport', city: 'Montreal', country: 'Canada', countryCode: 'CA', region: 'Americas', airlines: ['AC', 'TS', 'W8', 'PD', 'WS', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'KL', 'LX', 'AT'] },
+  { code: 'MEX', name: 'Mexico City International Airport', city: 'Mexico City', country: 'Mexico', countryCode: 'MX', region: 'Americas', airlines: ['AM', 'E7', 'M7', 'Y4', 'AA', 'DL', 'UA', 'AC', 'BA', 'LH', 'AF', 'KL', 'IB', 'LA', 'AV', 'EK', 'NH'] },
+  { code: 'GRU', name: 'São Paulo/Guarulhos International Airport', city: 'São Paulo', country: 'Brazil', countryCode: 'BR', region: 'Americas', airlines: ['AD', 'G3', 'JJ', 'M3', 'LA', 'AV', 'CM', 'AA', 'DL', 'UA', 'AC', 'EK', 'QR', 'TK', 'BA', 'LH', 'AF', 'KL', 'IB', 'TP', 'ET'] },
+  { code: 'EZE', name: 'Ministro Pistarini International Airport', city: 'Buenos Aires', country: 'Argentina', countryCode: 'AR', region: 'Americas', airlines: ['AR', 'WJ', 'AA', 'DL', 'UA', 'AC', 'BA', 'LH', 'AF', 'KL', 'IB', 'LA', 'CM', 'ET'] },
+  { code: 'NAS', name: 'Lynden Pindling International Airport', city: 'Nassau', country: 'Bahamas', countryCode: 'BS', region: 'Americas', airlines: ['UP', 'AA', 'DL', 'UA', 'AC', 'BA'] },
+  { code: 'VVI', name: 'Viru Viru International Airport', city: 'Santa Cruz de la Sierra', country: 'Bolivia', countryCode: 'BO', region: 'Americas', airlines: ['OB', 'AV', 'CM', 'LA', 'IB'] },
+  { code: 'SCL', name: 'Arturo Merino Benítez International Airport', city: 'Santiago', country: 'Chile', countryCode: 'CL', region: 'Americas', airlines: ['JA', 'LA', 'UC', 'H2', 'AA', 'DL', 'UA', 'AC', 'BA', 'AF', 'KL', 'IB', 'QF', 'AV', 'CM'] },
+  { code: 'BOG', name: 'El Dorado International Airport', city: 'Bogotá', country: 'Colombia', countryCode: 'CO', region: 'Americas', airlines: ['P5', 'AV', 'VE', 'J6', '4C', 'AA', 'DL', 'UA', 'AC', 'AF', 'KL', 'IB', 'LH', 'TK', 'CM', 'LA'] },
+  { code: 'SJO', name: 'Juan Santamaría International Airport', city: 'San José', country: 'Costa Rica', countryCode: 'CR', region: 'Americas', airlines: ['LR', 'AA', 'DL', 'UA', 'AC', 'AF', 'KL', 'IB', 'LH', 'CM'] },
+  { code: 'HAV', name: 'José Martí International Airport', city: 'Havana', country: 'Cuba', countryCode: 'CU', region: 'Americas', airlines: ['CU', 'AF', 'IB', 'UX', 'AM', 'CM', 'TK'] },
+  { code: 'SDQ', name: 'Las Américas International Airport', city: 'Santo Domingo', country: 'Dominican Republic', countryCode: 'DO', region: 'Americas', airlines: ['DM', 'AA', 'DL', 'UA', 'IB', 'UX', 'AF', 'CM'] },
+  { code: 'UIO', name: 'Mariscal Sucre International Airport', city: 'Quito', country: 'Ecuador', countryCode: 'EC', region: 'Americas', airlines: ['2K', 'XL', 'AA', 'DL', 'UA', 'IB', 'KL', 'CM'] },
+  { code: 'SAL', name: 'El Salvador International Airport', city: 'San Salvador', country: 'El Salvador', countryCode: 'SV', region: 'Americas', airlines: ['TA', 'AA', 'DL', 'UA', 'AV', 'CM', 'IB'] },
+  { code: 'PTP', name: 'Pointe-à-Pitre International Airport', city: 'Pointe-à-Pitre', country: 'Guadeloupe', countryCode: 'GP', region: 'Americas', airlines: ['TX', 'AF', 'AC'] },
+  { code: 'GUA', name: 'La Aurora International Airport', city: 'Guatemala City', country: 'Guatemala', countryCode: 'GT', region: 'Americas', airlines: ['5U', 'AA', 'DL', 'UA', 'AM', 'AV', 'CM', 'IB'] },
+  { code: 'PTY', name: 'Tocumen International Airport', city: 'Panama City', country: 'Panama', countryCode: 'PA', region: 'Americas', airlines: ['CM', 'AA', 'DL', 'UA', 'AF', 'KL', 'IB', 'LH', 'TK', 'AV'] },
+  { code: 'ASU', name: 'Silvio Pettirossi International Airport', city: 'Asunción', country: 'Paraguay', countryCode: 'PY', region: 'Americas', airlines: ['PZ', 'ZP', 'CM', 'AV', 'AR', 'UX'] },
+  { code: 'LIM', name: 'Jorge Chávez International Airport', city: 'Lima', country: 'Peru', countryCode: 'PE', region: 'Americas', airlines: ['JZ', 'LP', 'AA', 'DL', 'UA', 'AC', 'AF', 'KL', 'IB', 'CM', 'AV'] },
+  { code: 'SXM', name: 'Princess Juliana International Airport', city: 'Philipsburg', country: 'Sint Maarten', countryCode: 'SX', region: 'Americas', airlines: ['WM', 'AA', 'DL', 'UA', 'AC', 'AF', 'KL', 'CM'] },
+  { code: 'POS', name: 'Piarco International Airport', city: 'Port of Spain', country: 'Trinidad and Tobago', countryCode: 'TT', region: 'Americas', airlines: ['BW', 'AA', 'UA', 'AC', 'BA', 'KL', 'CM'] },
+  { code: 'CAI', name: 'Cairo International Airport', city: 'Cairo', country: 'Egypt', countryCode: 'EG', region: 'Africa', airlines: ['SM', 'UJ', 'MS', 'NP', 'UF', '4S', 'NE', 'EK', 'QR', 'EY', 'SV', 'G9', 'KU', 'RJ', 'TK', 'BA', 'LH', 'AF', 'KL', 'ET'] },
   { code: 'ADD', name: 'Addis Ababa Bole International Airport', city: 'Addis Ababa', country: 'Ethiopia', countryCode: 'ET', region: 'Africa', airlines: ['ET', 'EK', 'QR', 'SV', 'TK', 'KQ'] },
   { code: 'NBO', name: 'Jomo Kenyatta International Airport', city: 'Nairobi', country: 'Kenya', countryCode: 'KE', region: 'Africa', airlines: ['KQ', 'ET', 'EK', 'QR', 'TK', 'BA', 'LH', 'KL'] },
-  { code: 'JNB', name: 'O.R. Tambo International Airport', city: 'Johannesburg', country: 'South Africa', countryCode: 'ZA', region: 'Africa', airlines: ['SA', 'ET', 'KQ', 'EK', 'QR', 'SV', 'SQ', 'CX', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'QF', 'UA', 'DL'] },
+  { code: 'JNB', name: 'O.R. Tambo International Airport', city: 'Johannesburg', country: 'South Africa', countryCode: 'ZA', region: 'Africa', airlines: ['4Z', '5Z', 'GE', 'FA', 'SA', 'ET', 'KQ', 'EK', 'QR', 'SV', 'SQ', 'CX', 'TK', 'BA', 'VS', 'LH', 'AF', 'KL', 'QF', 'UA', 'DL'] },
   { code: 'CMN', name: 'Mohammed V International Airport', city: 'Casablanca', country: 'Morocco', countryCode: 'MA', region: 'Africa', airlines: ['AT', 'EK', 'QR', 'SV', 'TK', 'AF', 'IB', 'LH', 'AC'] },
+  { code: 'ALG', name: 'Houari Boumediene Airport', city: 'Algiers', country: 'Algeria', countryCode: 'DZ', region: 'Africa', airlines: ['AH', 'SF', 'AF', 'TK', 'QR', 'EK', 'LH', 'MS', 'SV'] },
+  { code: 'LAD', name: 'Quatro de Fevereiro International Airport', city: 'Luanda', country: 'Angola', countryCode: 'AO', region: 'Africa', airlines: ['DT', 'AF', 'LH', 'TP', 'ET', 'EK', 'QR'] },
+  { code: 'GBE', name: 'Sir Seretse Khama International Airport', city: 'Gaborone', country: 'Botswana', countryCode: 'BW', region: 'Africa', airlines: ['BP', 'ET', 'SA', 'QR'] },
+  { code: 'DLA', name: 'Douala International Airport', city: 'Douala', country: 'Cameroon', countryCode: 'CM', region: 'Africa', airlines: ['QC', 'AF', 'SN', 'ET', 'TK', 'KQ', 'AT'] },
+  { code: 'LBV', name: 'Léon-Mba International Airport', city: 'Libreville', country: 'Gabon', countryCode: 'GA', region: 'Africa', airlines: ['J7', 'AF', 'ET', 'TK', 'AT'] },
+  { code: 'ACC', name: 'Kotoka International Airport', city: 'Accra', country: 'Ghana', countryCode: 'GH', region: 'Africa', airlines: ['AW', 'BA', 'KL', 'DL', 'UA', 'EK', 'QR', 'TK', 'ET', 'KQ'] },
+  { code: 'TNR', name: 'Ivato International Airport', city: 'Antananarivo', country: 'Madagascar', countryCode: 'MG', region: 'Africa', airlines: ['MD', 'AF', 'ET', 'KQ', 'MK'] },
+  { code: 'NKC', name: 'Nouakchott–Oumtounsy International Airport', city: 'Nouakchott', country: 'Mauritania', countryCode: 'MR', region: 'Africa', airlines: ['L6', 'AF', 'AT', 'TK', 'TU'] },
+  { code: 'MRU', name: 'Sir Seewoosagur Ramgoolam International Airport', city: 'Port Louis', country: 'Mauritius', countryCode: 'MU', region: 'Africa', airlines: ['MK', 'EK', 'TK', 'BA', 'AF', 'SA', 'KQ'] },
+  { code: 'MPM', name: 'Maputo International Airport', city: 'Maputo', country: 'Mozambique', countryCode: 'MZ', region: 'Africa', airlines: ['TM', 'TP', 'ET', 'QR', 'SA', 'KQ'] },
+  { code: 'WDH', name: 'Hosea Kutako International Airport', city: 'Windhoek', country: 'Namibia', countryCode: 'NA', region: 'Africa', airlines: ['WV', 'ET', 'SA', '4Z', 'LH'] },
+  { code: 'LOS', name: 'Murtala Muhammed International Airport', city: 'Lagos', country: 'Nigeria', countryCode: 'NG', region: 'Africa', airlines: ['P4', 'QI', 'OF', 'UN', 'VK', 'BA', 'VS', 'AF', 'KL', 'LH', 'DL', 'UA', 'EK', 'QR', 'TK', 'ET', 'KQ', 'AT'] },
+  { code: 'KGL', name: 'Kigali International Airport', city: 'Kigali', country: 'Rwanda', countryCode: 'RW', region: 'Africa', airlines: ['WB', 'QR', 'KL', 'SN', 'ET', 'KQ', 'TK'] },
+  { code: 'DSS', name: 'Blaise Diagne International Airport', city: 'Dakar', country: 'Senegal', countryCode: 'SN', region: 'Africa', airlines: ['HC', 'AF', 'IB', 'SN', 'TP', 'TK', 'ET', 'AT', 'UA'] },
+  { code: 'SEZ', name: 'Seychelles International Airport', city: 'Victoria / Mahé', country: 'Seychelles', countryCode: 'SC', region: 'Africa', airlines: ['HM', 'EK', 'QR', 'EY', 'ET', 'KQ', 'TK'] },
+  { code: 'KRT', name: 'Khartoum International Airport', city: 'Khartoum', country: 'Sudan', countryCode: 'SD', region: 'Africa', airlines: ['J4', 'MS', 'SV', 'ET', 'TK', 'QR'] },
+  { code: 'DAR', name: 'Julius Nyerere International Airport', city: 'Dar es Salaam', country: 'Tanzania', countryCode: 'TZ', region: 'Africa', airlines: ['TC', 'PW', 'EK', 'QR', 'FZ', 'KL', 'LX', 'ET', 'KQ', 'TK'] },
+  { code: 'LFW', name: 'Gnassingbé Eyadéma International Airport', city: 'Lomé', country: 'Togo', countryCode: 'TG', region: 'Africa', airlines: ['KP', 'AF', 'SN', 'ET', 'AT'] },
+  { code: 'TUN', name: 'Tunis–Carthage International Airport', city: 'Tunis', country: 'Tunisia', countryCode: 'TN', region: 'Africa', airlines: ['BJ', 'TU', 'AF', 'LH', 'AZ', 'TK', 'QR', 'EK', 'AT', 'MS'] },
+  { code: 'LUN', name: 'Kenneth Kaunda International Airport', city: 'Lusaka', country: 'Zambia', countryCode: 'ZM', region: 'Africa', airlines: ['P0', 'EK', 'QR', 'ET', 'KQ', 'SA'] },
+  { code: 'HRE', name: 'Robert Gabriel Mugabe International Airport', city: 'Harare', country: 'Zimbabwe', countryCode: 'ZW', region: 'Africa', airlines: ['FN', 'EK', 'QR', 'ET', 'KQ', 'SA'] },
 ];
 
 export const HOTEL_DESTINATIONS: HotelDestinationEntry[] = [
@@ -358,34 +745,253 @@ export const HOTEL_DESTINATIONS: HotelDestinationEntry[] = [
   { city: 'Cairo', country: 'Egypt', countryCode: 'EG', airportCode: 'CAI', popularAreas: 'Zamalek, Nile Corniche, Giza Pyramids', region: 'Africa' },
 ];
 
+export interface RawAirportJsonEntry {
+  iata_code?: string;
+  code?: string;
+  name?: string;
+  municipality?: string;
+  city?: string;
+  iso_country?: string;
+  countryCode?: string;
+  country_name?: string;
+  country?: string;
+  type?: string;
+  continent?: string;
+  scheduled_service?: string;
+}
+
+interface IndexedAirportEntry {
+  entry: IataAirportEntry;
+  codeLower: string;
+  cityLower: string;
+  nameLower: string;
+  countryVariants: string[];
+  priorityBoost: number;
+}
+
+const REGION_FROM_CONTINENT: Record<string, IataAirportEntry['region']> = {
+  AF: 'Africa',
+  AS: 'Asia Pacific',
+  EU: 'Europe',
+  NA: 'Americas',
+  SA: 'Americas',
+  OC: 'Asia Pacific',
+  AN: 'Asia Pacific',
+};
+
+const MIDDLE_EAST_CODES = new Set(['AE', 'QA', 'SA', 'OM', 'KW', 'BH', 'JO', 'LB', 'IR', 'IQ', 'IL', 'SY', 'YE', 'PS']);
+const SOUTH_ASIA_CODES = new Set(['IN', 'PK', 'LK', 'NP', 'MV', 'BT', 'AF']);
+
+function inferAirportRegion(countryCode: string, continent?: string): IataAirportEntry['region'] {
+  const cc = (countryCode || '').toUpperCase();
+  if (cc === 'BD') return 'Bangladesh';
+  if (MIDDLE_EAST_CODES.has(cc)) return 'Middle East';
+  if (SOUTH_ASIA_CODES.has(cc)) return 'South Asia';
+  return REGION_FROM_CONTINENT[(continent || '').toUpperCase()] ?? 'Asia Pacific';
+}
+
+const AIRLINES_BY_COUNTRY_CODE: Map<string, string[]> = (() => {
+  const map = new Map<string, string[]>();
+  for (const al of IATA_AIRLINES) {
+    const cc = (al.countryCode || '').toUpperCase();
+    if (!cc) continue;
+    const arr = map.get(cc) ?? [];
+    if (arr.length < 10 && !arr.includes(al.code)) {
+      arr.push(al.code);
+      map.set(cc, arr);
+    }
+  }
+  return map;
+})();
+
+const COUNTRY_NAME_BY_CODE: Map<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const al of IATA_AIRLINES) {
+    if (al.countryCode && al.country && !map.has(al.countryCode.toUpperCase())) {
+      map.set(al.countryCode.toUpperCase(), al.country);
+    }
+  }
+  for (const ap of IATA_AIRPORTS) {
+    if (ap.countryCode && ap.country) {
+      map.set(ap.countryCode.toUpperCase(), ap.country);
+    }
+  }
+  return map;
+})();
+
+let indexedAirports: IndexedAirportEntry[] = [];
+let airportMap = new Map<string, IataAirportEntry>();
+let mergedGlobalAirports: IataAirportEntry[] = [];
+let globalLoadPromise: Promise<number> | null = null;
+let globalLoadedFromJson = false;
+const globalListeners = new Set<() => void>();
+
+function toIndexed(entry: IataAirportEntry, priorityBoost: number): IndexedAirportEntry {
+  return {
+    entry,
+    codeLower: entry.code.toLowerCase(),
+    cityLower: entry.city.toLowerCase(),
+    nameLower: entry.name.toLowerCase(),
+    countryVariants: getCountrySearchVariants(entry.country),
+    priorityBoost,
+  };
+}
+
+function resetCuratedAirportIndex(): void {
+  airportMap = new Map();
+  indexedAirports = [];
+  mergedGlobalAirports = [];
+  for (const ap of IATA_AIRPORTS) {
+    const code = ap.code.toUpperCase();
+    if (!airportMap.has(code)) {
+      airportMap.set(code, ap);
+      mergedGlobalAirports.push(ap);
+      indexedAirports.push(toIndexed(ap, 30));
+    }
+  }
+}
+
+resetCuratedAirportIndex();
+
+export function mergeGlobalAirportRecords(rawList: RawAirportJsonEntry[]): number {
+  if (!Array.isArray(rawList) || rawList.length === 0) return mergedGlobalAirports.length;
+  let added = 0;
+  for (const raw of rawList) {
+    const code = String(raw.iata_code || raw.code || '').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code) || airportMap.has(code)) continue;
+    if (raw.type === 'closed') continue;
+
+    const cc = String(raw.iso_country || raw.countryCode || '').trim().toUpperCase() || 'UN';
+    const countryName =
+      String(raw.country_name || raw.country || '').trim() ||
+      COUNTRY_NAME_BY_CODE.get(cc) ||
+      cc;
+    const name = String(raw.name || `${code} Airport`).trim();
+    const city = String(raw.municipality || raw.city || name || code).trim();
+    const region = inferAirportRegion(cc, raw.continent);
+    const carriers = AIRLINES_BY_COUNTRY_CODE.get(cc) ?? [];
+
+    const entry: IataAirportEntry = {
+      code,
+      name,
+      city,
+      country: countryName,
+      countryCode: cc,
+      region,
+      airlines: carriers,
+    };
+
+    const priorityBoost =
+      raw.type === 'large_airport'
+        ? 18
+        : raw.type === 'medium_airport'
+          ? (raw.scheduled_service === 'yes' ? 12 : 6)
+          : raw.scheduled_service === 'yes'
+            ? 4
+            : 0;
+
+    airportMap.set(code, entry);
+    mergedGlobalAirports.push(entry);
+    indexedAirports.push(toIndexed(entry, priorityBoost));
+    added += 1;
+  }
+
+  if (added > 0) {
+    globalLoadedFromJson = true;
+    globalListeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {
+        // ignore listener failure
+      }
+    });
+  }
+  return mergedGlobalAirports.length;
+}
+
+export async function ensureGlobalAirportsLoaded(): Promise<number> {
+  if (globalLoadedFromJson) return mergedGlobalAirports.length;
+  if (globalLoadPromise) return globalLoadPromise;
+  if (typeof fetch !== 'function') return mergedGlobalAirports.length;
+
+  globalLoadPromise = (async () => {
+    const candidateUrls = [
+      '/assets/airport-codes.json',
+      '/assets/aistudio/airport-codes_eb25e94b.json',
+    ];
+    for (const url of candidateUrls) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const json = (await res.json()) as RawAirportJsonEntry[];
+        if (Array.isArray(json) && json.length > 0) {
+          return mergeGlobalAirportRecords(json);
+        }
+      } catch {
+        // try next source
+      }
+    }
+    return mergedGlobalAirports.length;
+  })();
+
+  return globalLoadPromise;
+}
+
+export function subscribeGlobalAirports(listener: () => void): () => void {
+  globalListeners.add(listener);
+  return () => {
+    globalListeners.delete(listener);
+  };
+}
+
+export function getAllAirports(): IataAirportEntry[] {
+  return mergedGlobalAirports;
+}
+
+export function getGlobalAirportsCount(): number {
+  return mergedGlobalAirports.length;
+}
+
+export function isGlobalAirportsDirectoryLoaded(): boolean {
+  return globalLoadedFromJson;
+}
+
 export function findAirlineByCode(code: string): IataAirline | undefined {
   const target = (code || '').trim().toUpperCase();
-  return IATA_AIRLINES.find((a) => a.code === target || a.icao === target);
+  if (!target) return undefined;
+  const clean = target.replace(/\*+$/, '');
+  return (
+    IATA_AIRLINES.find((a) => a.code === target || a.icao === target) ||
+    IATA_AIRLINES.find((a) => a.code.replace(/\*+$/, '') === clean)
+  );
 }
 
 export function findAirportByCode(code: string): IataAirportEntry | undefined {
   const target = (code || '').trim().toUpperCase();
-  return IATA_AIRPORTS.find((a) => a.code === target);
+  if (!target) return undefined;
+  return airportMap.get(target);
 }
 
 export function searchIataAirlines(query: string, limit = 40): IataAirline[] {
   const q = (query || '').trim().toLowerCase();
   if (!q) return IATA_AIRLINES.slice(0, limit);
-  const scored = IATA_AIRLINES.map((airline) => {
+  const scored = IATA_AIRLINES.map((airline, idx) => {
     const code = airline.code.toLowerCase();
+    const cleanCode = code.replace(/\*+$/, '');
+    const prefix3 = (airline.prefix3 || '').toLowerCase();
     const icao = airline.icao.toLowerCase();
     const name = airline.name.toLowerCase();
-    const country = airline.country.toLowerCase();
+    const countryVariants = getCountrySearchVariants(airline.country);
     let score = 0;
-    if (code === q || icao === q) score = 100;
-    else if (code.startsWith(q)) score = 90;
+    if (code === q || cleanCode === q || icao === q || (prefix3 && prefix3 === q)) score = 100;
+    else if (code.startsWith(q) || icao.startsWith(q)) score = 90;
     else if (name.startsWith(q)) score = 80;
-    else if (country.startsWith(q)) score = 70;
-    else if (name.includes(q) || country.includes(q) || icao.includes(q)) score = 50;
-    return { airline, score };
+    else if (countryVariants.some((cv) => cv.startsWith(q))) score = 70;
+    else if (name.includes(q) || countryVariants.some((cv) => cv.includes(q)) || icao.includes(q) || (prefix3 && prefix3.includes(q))) score = 50;
+    return { airline, score, idx };
   })
     .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || a.airline.name.localeCompare(b.airline.name));
+    .sort((a, b) => b.score - a.score || a.idx - b.idx);
   return scored.slice(0, limit).map((e) => e.airline);
 }
 
@@ -394,45 +1000,49 @@ export interface AirportAndAirlineSearchResult {
   airports: IataAirportEntry[];
 }
 
-export function searchIataAirportsAndAirlines(query: string, limit = 40): AirportAndAirlineSearchResult {
+export function searchIataAirportsAndAirlines(query: string, limit = 60): AirportAndAirlineSearchResult {
   const q = (query || '').trim().toLowerCase();
   if (!q) {
     return {
       matchedAirlines: [],
-      airports: IATA_AIRPORTS.slice(0, limit),
+      airports: mergedGlobalAirports.slice(0, limit),
     };
   }
 
   const matchedAirlines = searchIataAirlines(q, 10);
   const matchedAirlineCodes = new Set(matchedAirlines.map((a) => a.code));
+  const matchedCountryCodes = new Set(matchedAirlines.map((a) => a.countryCode));
 
-  const scoredAirports = IATA_AIRPORTS.map((airport) => {
-    const code = airport.code.toLowerCase();
-    const city = airport.city.toLowerCase();
-    const country = airport.country.toLowerCase();
-    const name = airport.name.toLowerCase();
+  const scoredAirports: Array<{ airport: IataAirportEntry; score: number }> = [];
+
+  for (const idxItem of indexedAirports) {
+    const { entry, codeLower, cityLower, nameLower, countryVariants, priorityBoost } = idxItem;
     let score = 0;
 
-    if (code === q) score = 120;
-    else if (code.startsWith(q)) score = 100;
-    else if (city.startsWith(q)) score = 90;
-    else if (country.startsWith(q)) score = 80;
-    else if (city.includes(q) || name.includes(q) || country.includes(q)) score = 65;
+    if (codeLower === q) score = 200;
+    else if (codeLower.startsWith(q)) score = 150;
+    else if (cityLower === q) score = 135;
+    else if (cityLower.startsWith(q)) score = 115;
+    else if (countryVariants.some((cv) => cv === q)) score = 105;
+    else if (countryVariants.some((cv) => cv.startsWith(q))) score = 95;
+    else if (cityLower.includes(q) || nameLower.includes(q) || countryVariants.some((cv) => cv.includes(q))) score = 70;
 
-    // Also include airports served by any matched airline (e.g., typing "EK" or "Emirates" shows EK hubs & destinations!)
-    const servesMatchedAirline = airport.airlines.some((ac) => matchedAirlineCodes.has(ac));
-    if (servesMatchedAirline) {
-      score = Math.max(score, 55);
-      // Boost primary country hub of matched airline
-      if (matchedAirlines.some((ma) => ma.countryCode === airport.countryCode)) {
+    if (matchedAirlineCodes.size > 0 && entry.airlines.some((ac) => matchedAirlineCodes.has(ac))) {
+      score = Math.max(score, 58);
+      if (matchedCountryCodes.has(entry.countryCode)) {
         score += 20;
       }
     }
 
-    return { airport, score };
-  })
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || a.airport.city.localeCompare(b.airport.city));
+    if (score > 0) {
+      scoredAirports.push({
+        airport: entry,
+        score: score + priorityBoost,
+      });
+    }
+  }
+
+  scoredAirports.sort((a, b) => b.score - a.score || a.airport.city.localeCompare(b.airport.city));
 
   return {
     matchedAirlines,
@@ -445,15 +1055,15 @@ export function searchHotelDestinations(query: string, limit = 40): HotelDestina
   if (!q) return HOTEL_DESTINATIONS.slice(0, limit);
   const scored = HOTEL_DESTINATIONS.map((dest) => {
     const city = dest.city.toLowerCase();
-    const country = dest.country.toLowerCase();
+    const countryVariants = getCountrySearchVariants(dest.country);
     const airportCode = dest.airportCode.toLowerCase();
     const areas = dest.popularAreas.toLowerCase();
     let score = 0;
     if (city === q || airportCode === q) score = 100;
     else if (city.startsWith(q)) score = 90;
-    else if (country.startsWith(q)) score = 80;
+    else if (countryVariants.some((cv) => cv.startsWith(q))) score = 80;
     else if (airportCode.startsWith(q)) score = 75;
-    else if (city.includes(q) || country.includes(q) || areas.includes(q)) score = 55;
+    else if (city.includes(q) || countryVariants.some((cv) => cv.includes(q)) || areas.includes(q)) score = 55;
     return { dest, score };
   })
     .filter((entry) => entry.score > 0)

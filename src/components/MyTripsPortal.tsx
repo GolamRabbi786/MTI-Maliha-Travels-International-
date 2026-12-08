@@ -1,12 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Printer, RefreshCw, Search, X } from 'lucide-react';
+import { Download, FileText, Printer, RefreshCw, Search, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { filterAndPaginate, formatCurrency } from '../lib/businessLogic.ts';
+import {
+  filterAndPaginate,
+  formatCurrency,
+  formatUserFacingError,
+  getCustomerTicketDisplay,
+} from '../lib/businessLogic.ts';
+import { downloadETicketPdf } from '../lib/eticketPdf.ts';
 import {
   cancelBookingCustomer,
   fetchUserBookings,
   updateOwnProfile,
 } from '../lib/firestoreService.ts';
+import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
 import type { Booking } from '../lib/types.ts';
 
 interface MyTripsPortalProps {
@@ -31,7 +38,7 @@ const STATUS_TEXT_CLASS: Record<Booking['status'], string> = {
 };
 
 export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
-  const { authReady, firebaseUser, userProfile, refreshProfile } = useAuth();
+  const { authReady, firebaseUser, userProfile, settings, currency, refreshProfile } = useAuth();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +68,7 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
       const data = await fetchUserBookings(firebaseUser.uid);
       setBookings(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load bookings.');
+      setError(formatUserFacingError(err, 'Unable to load bookings.'));
     } finally {
       setLoading(false);
     }
@@ -86,7 +93,18 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
       filterAndPaginate({
         items: bookings,
         search,
-        searchFields: (b) => [b.bookingRef, b.title, b.destination, b.customerName, b.provider],
+        searchFields: (b) => [
+          b.bookingRef,
+          b.reservationPnr ?? '',
+          b.airlinePnr ?? '',
+          b.ticketNumber ?? '',
+          b.externalRef ?? '',
+          b.title,
+          b.subtitle ?? '',
+          b.destination,
+          b.customerName,
+          b.provider,
+        ],
         filterFn: (b) => {
           if (statusFilter !== 'all' && b.status !== statusFilter) return false;
           if (typeFilter !== 'all' && b.bookingType !== typeFilter) return false;
@@ -105,7 +123,7 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
       await loadBookings();
       setSelectedBooking(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to cancel booking.');
+      setError(formatUserFacingError(err, 'Unable to cancel booking.'));
     }
   };
 
@@ -123,7 +141,7 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
       await refreshProfile();
       setProfileMessage('Traveler profile updated.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update profile.');
+      setError(formatUserFacingError(err, 'Unable to update profile.'));
     } finally {
       setSavingProfile(false);
     }
@@ -245,9 +263,10 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
             <button
               type="submit"
               disabled={savingProfile}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00026E] hover:bg-[#0B1D8F] text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
             >
-              {savingProfile ? 'Saving...' : 'Save Profile'}
+              {savingProfile && <InlineSpinner size="xs" tone="gold" />}
+              <span>{savingProfile ? 'Saving Profile...' : 'Save Profile'}</span>
             </button>
           </div>
         </form>
@@ -271,7 +290,7 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search reference, hotel, airline, or destination..."
+            placeholder="Search reference, PNR, ticket #, airline, or destination..."
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
           />
         </div>
@@ -313,11 +332,12 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
 
       {/* Table / Empty / Loading */}
       {loading ? (
-        <div className="space-y-3" aria-busy="true">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-16 rounded-lg bg-slate-100 animate-pulse border border-slate-200" />
-          ))}
-        </div>
+        <AviationLoader
+          mode="general"
+          title="Loading your travel reservations & e-tickets..."
+          subtitle="Syncing booking statuses, PNR codes, and issued tickets."
+          compact
+        />
       ) : paginated.items.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
           <h2 className="text-lg font-bold text-slate-900">No reservations found</h2>
@@ -349,19 +369,36 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-sm">
-                {paginated.items.map((bk) => (
+                {paginated.items.map((bk) => {
+                  const ticketInfo = getCustomerTicketDisplay(bk);
+                  return (
                   <tr key={bk.id} className="hover:bg-slate-50/70">
-                    <td className="py-3.5 px-4 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">
-                      {bk.bookingRef}
+                    <td className="py-3.5 px-4 font-mono text-xs text-slate-900 whitespace-nowrap">
+                      <div className="font-semibold">{bk.bookingRef}</div>
+                      {ticketInfo.isReady ? (
+                        <>
+                          <div className="text-[11px] text-indigo-700">Res: {ticketInfo.reservationPnr}</div>
+                          <div className="text-[11px] text-slate-600">Air: {ticketInfo.airlinePnr}</div>
+                          <div className="text-[11px] text-emerald-700 font-semibold">Tkt: {ticketInfo.ticketNumber}</div>
+                        </>
+                      ) : (
+                        bk.bookingType === 'flight' &&
+                        bk.status !== 'cancelled' && (
+                          <div className="text-[11px] text-amber-700 font-medium">PNR: Pending Desk Issuance</div>
+                        )
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-900">{bk.title}</div>
+                      {bk.subtitle && (
+                        <div className="text-xs text-slate-600">{bk.subtitle}</div>
+                      )}
                       <div className="text-xs text-slate-500">
-                        {bk.bookingType.toUpperCase()} · {bk.destination} · {bk.travelersCount} pax
+                        {bk.bookingType.toUpperCase()} · {bk.origin ? `${bk.origin} → ${bk.destination}` : bk.destination} · {bk.travelersCount} pax
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
-                      {bk.checkInDate}
+                      {bk.checkInDate}{bk.checkOutDate ? ` → ${bk.checkOutDate}` : ''}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className={`text-xs font-semibold ${STATUS_TEXT_CLASS[bk.status]}`}>
@@ -391,7 +428,8 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -425,55 +463,123 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
       )}
 
       {/* Receipt / Itinerary Modal */}
-      {selectedBooking && (
+      {selectedBooking && (() => {
+        const modalTicket = getCustomerTicketDisplay(selectedBooking);
+        return (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="receipt-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4"
         >
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-5">
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-xs font-mono text-slate-500">{selectedBooking.bookingRef}</p>
                 <h2 id="receipt-title" className="text-xl font-bold text-slate-900 mt-1">
-                  Reservation Invoice
+                  Reservation Invoice &amp; E-Ticket
                 </h2>
               </div>
               <button
                 type="button"
                 aria-label="Close invoice"
                 onClick={() => setSelectedBooking(null)}
-                className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg"
+                className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {(selectedBooking.bookingType === 'flight' || modalTicket.isReady) && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">
+                    Flight PNR &amp; Ticket Details
+                  </span>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                    modalTicket.deliveryStatus === 'delivered'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : modalTicket.deliveryStatus === 'issued'
+                        ? 'bg-indigo-100 text-indigo-800'
+                        : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {modalTicket.deliveryStatus === 'delivered'
+                      ? 'Ticket Delivered'
+                      : modalTicket.deliveryStatus === 'issued'
+                        ? 'PNR Issued'
+                        : 'Pending Issuance'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-500 block">Reservation PNR</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {modalTicket.reservationPnr}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Airline PNR</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {modalTicket.airlinePnr}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">E-Ticket #</span>
+                    <span className={`font-mono font-bold break-all ${modalTicket.isReady ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {modalTicket.ticketNumber}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="border-y border-slate-200 py-4 space-y-2 text-sm">
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-4">
                 <span className="text-slate-500">Itinerary</span>
                 <span className="font-semibold text-slate-900 text-right">{selectedBooking.title}</span>
               </div>
-              <div className="flex justify-between">
+              {selectedBooking.subtitle && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-slate-500">Cabin / Details</span>
+                  <span className="text-slate-700 text-right text-xs">{selectedBooking.subtitle}</span>
+                </div>
+              )}
+              <div className="flex justify-between gap-4">
                 <span className="text-slate-500">Traveler</span>
-                <span className="text-slate-900">{selectedBooking.customerName}</span>
+                <span className="text-slate-900 text-right">{selectedBooking.customerName} ({selectedBooking.travelersCount} pax)</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Destination</span>
-                <span className="text-slate-900">{selectedBooking.destination}</span>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-500">Route / Destination</span>
+                <span className="text-slate-900 text-right">
+                  {selectedBooking.origin ? `${selectedBooking.origin} → ${selectedBooking.destination}` : selectedBooking.destination}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Start Date</span>
-                <span className="font-mono text-slate-900">{selectedBooking.checkInDate}</span>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-500">Travel Dates</span>
+                <span className="font-mono text-slate-900 text-right">
+                  {selectedBooking.checkInDate}{selectedBooking.checkOutDate ? ` → ${selectedBooking.checkOutDate}` : ''}
+                </span>
               </div>
-              <div className="flex justify-between">
+              {selectedBooking.addonsSummary && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-slate-500">Add-ons</span>
+                  <span className="text-slate-700 text-right text-xs">{selectedBooking.addonsSummary}</span>
+                </div>
+              )}
+              <div className="flex justify-between gap-4">
                 <span className="text-slate-500">Status</span>
                 <span className={`font-semibold ${STATUS_TEXT_CLASS[selectedBooking.status]}`}>
                   {STATUS_LABELS[selectedBooking.status]} ({selectedBooking.paymentStatus})
                 </span>
               </div>
             </div>
+
+            {selectedBooking.notes && (
+              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
+                <span className="font-semibold text-slate-800 block mb-0.5">Remarks &amp; Segment Notes</span>
+                {selectedBooking.notes}
+              </div>
+            )}
 
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between text-slate-600">
@@ -494,6 +600,14 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
                   {formatCurrency(selectedBooking.taxAmount, selectedBooking.currency)}
                 </span>
               </div>
+              {(selectedBooking.discountAmount ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 font-medium">
+                  <span>Promo Discount {selectedBooking.promoCode ? `(${selectedBooking.promoCode})` : ''}</span>
+                  <span className="font-mono tabular-nums">
+                    -{formatCurrency(selectedBooking.discountAmount ?? 0, selectedBooking.currency)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between pt-2 border-t border-slate-200 font-bold text-slate-900">
                 <span>Total</span>
                 <span className="font-mono tabular-nums">
@@ -502,7 +616,39 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              {modalTicket.isReady && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadETicketPdf(selectedBooking, settings, {
+                        withPrice: true,
+                        displayCurrency: currency,
+                        exchangeRateBdt: settings.exchangeRateBdt || 120,
+                      })
+                    }
+                    className="px-3.5 py-2 bg-[#FCCD03] hover:bg-[#eab308] text-[#00026E] text-xs font-extrabold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    PDF (With Price)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void downloadETicketPdf(selectedBooking, settings, {
+                        withPrice: false,
+                        displayCurrency: currency,
+                        exchangeRateBdt: settings.exchangeRateBdt || 120,
+                      })
+                    }
+                    className="px-3.5 py-2 border border-[#00026E] text-[#00026E] text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    PDF (Without Price)
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -521,7 +667,8 @@ export function MyTripsPortal({ onOpenAuth, onGoToBook }: MyTripsPortalProps) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </section>
   );
 }

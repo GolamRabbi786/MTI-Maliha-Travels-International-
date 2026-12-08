@@ -9,9 +9,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { calculatePromoDiscount } from '../lib/businessLogic.ts';
+import { calculatePromoDiscount, formatUserFacingError } from '../lib/businessLogic.ts';
 import { createBookingDoc, updateBookingAdmin } from '../lib/firestoreService.ts';
 import type { Booking } from '../lib/types.ts';
+import { InlineSpinner } from './BrandEmblems.tsx';
 import { PaymentLogo, type PaymentBrandId } from './PaymentLogos.tsx';
 
 interface PaymentGatewayViewProps {
@@ -118,6 +119,13 @@ export function PaymentGatewayView({
   const [savedBooking, setSavedBooking] = useState<Booking | null>(booking ?? null);
 
   useEffect(() => {
+    setCardHolder(target?.customerName || '');
+    setPromoInput(target?.promoCode || '');
+    setAppliedPromoCode(target?.promoCode || '');
+    setError('');
+  }, [target?.bookingRef, target?.customerName, target?.promoCode]);
+
+  useEffect(() => {
     const timer = setInterval(() => {
       setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
     }, 1000);
@@ -203,6 +211,33 @@ export function PaymentGatewayView({
       return;
     }
 
+    if (selectedMethod === 'card' || selectedMethod === 'emi') {
+      if (cardHolder.trim().length < 2) {
+        setError('Please enter the cardholder name.');
+        return;
+      }
+      if (cardNumber.replace(/\D/g, '').length < 12) {
+        setError('Please enter a valid 12-19 digit card number.');
+        return;
+      }
+      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry.trim())) {
+        setError('Please enter card expiry in MM/YY format.');
+        return;
+      }
+      if (cardCvv.replace(/\D/g, '').length < 3) {
+        setError('Please enter a valid 3 or 4 digit CVV/CVC.');
+        return;
+      }
+    } else if (selectedMethod === 'npsb' || selectedMethod === 'netbanking') {
+      if (bankTrxRef.trim().length < 3) {
+        setError('Please enter your bank transfer slip or transaction reference ID.');
+        return;
+      }
+    } else if (walletPhone.replace(/\D/g, '').length < 8) {
+      setError('Please enter a valid registered mobile wallet number.');
+      return;
+    }
+
     const methodObj = PAYMENT_METHODS.find((m) => m.id === selectedMethod);
     const selectedBank = CORPORATE_BANKS.find((b) => b.brandId === selectedBankCode);
     const methodLabel =
@@ -261,7 +296,7 @@ export function PaymentGatewayView({
       setSavedBooking(persisted);
       setStatusScreen('submitted');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to process payment.');
+      setError(formatUserFacingError(err, 'Unable to process payment.'));
     } finally {
       setSubmitting(false);
     }
@@ -270,7 +305,7 @@ export function PaymentGatewayView({
   if (statusScreen === 'cancelled') {
     return (
       <div className="bg-[#F5F7FA] min-h-screen py-16 px-4 flex items-center justify-center">
-        <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-lg">
+        <div className="mti-modal-enter max-w-md w-full rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-lg">
           <XCircle className="h-12 w-12 text-rose-500 mx-auto" />
           <h2 className="text-xl font-extrabold text-[#00026E] mt-3">Payment Cancelled</h2>
           <p className="text-xs text-slate-600 mt-2">
@@ -296,7 +331,7 @@ export function PaymentGatewayView({
 
     return (
       <div className="bg-[#F5F7FA] min-h-screen py-16 px-4 flex items-center justify-center">
-        <div className="max-w-lg w-full rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-lg space-y-4">
+        <div className="mti-modal-enter max-w-lg w-full rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-lg space-y-4">
           <CheckCircle2 className="h-14 w-14 text-emerald-600 mx-auto" />
           <h2 className="text-2xl font-extrabold text-[#00026E]">
             {savedBooking.paymentStatus === 'paid' ? 'Booking Confirmed!' : 'Booking & Payment Submitted!'}
@@ -304,7 +339,7 @@ export function PaymentGatewayView({
           <p className="text-xs text-slate-600 leading-relaxed">
             Reference <strong className="font-mono text-[#00026E]">{savedBooking.bookingRef}</strong> has been saved to your {settings.brandShortName || 'MTI'} account via{' '}
             <strong>{savedBooking.paymentMethod || 'Online Payment'}</strong>.
-            {savedBooking.paymentStatus !== 'paid' && ' Our operations team will verify and issue your confirmed e-voucher shortly.'}
+            {savedBooking.paymentStatus !== 'paid' && ' Your Reservation PNR, Airline PNR, and downloadable PDF E-Ticket will unlock once our ticketing desk completes issuance.'}
           </p>
 
           <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-4 text-left text-xs space-y-2">
@@ -614,10 +649,10 @@ export function PaymentGatewayView({
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-3 text-sm font-extrabold text-[#00026E] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="mti-cta-sheen flex-1 rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-3 text-sm font-extrabold text-[#00026E] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
-                <ShieldCheck className="h-4 w-4" />
-                <span>{submitting ? 'Confirming...' : `Pay ${formatPrice(computedPayable, target.currency)}`}</span>
+                {submitting ? <InlineSpinner size="sm" tone="navy" /> : <ShieldCheck className="h-4 w-4" />}
+                <span>{submitting ? 'Authorizing Payment...' : `Pay ${formatPrice(computedPayable, target.currency)}`}</span>
               </button>
             </div>
           </form>

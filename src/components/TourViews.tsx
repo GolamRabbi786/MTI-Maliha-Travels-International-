@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   Calendar,
@@ -13,7 +13,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { calculateBookingPricing, generateBookingRef } from '../lib/businessLogic.ts';
+import {
+  calculateBookingPricing,
+  formatUserFacingError,
+  generateBookingRef,
+  validateBookingInput,
+} from '../lib/businessLogic.ts';
 import { createInquiryDoc } from '../lib/firestoreService.ts';
 import type { Booking, Promotion, TravelPackage } from '../lib/types.ts';
 
@@ -31,8 +36,20 @@ export function TourResultsView({
   const { firebaseUser, packages, formatPrice, savedItems, toggleSavedItem } = useAuth();
   const [searchText, setSearchText] = useState(initialQuery);
   const [categoryTab, setCategoryTab] = useState<string>('all');
-  const [maxDuration, setMaxDuration] = useState<number>(14);
+  const sliderMaxDuration = useMemo(
+    () => Math.max(14, ...packages.map((p) => p.durationDays || 1)),
+    [packages],
+  );
+  const [maxDuration, setMaxDuration] = useState<number>(sliderMaxDuration);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  useEffect(() => {
+    setSearchText(initialQuery);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    setMaxDuration(sliderMaxDuration);
+  }, [sliderMaxDuration]);
 
   const categories = [
     { id: 'all', label: 'All Tours' },
@@ -66,12 +83,12 @@ export function TourResultsView({
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             placeholder="Search Cox's Bazar, Sajek, Kathmandu, Dubai..."
-            className="flex-1 min-w-[220px] rounded-lg bg-white/10 border border-white/25 px-4 py-2 text-xs font-bold text-white placeholder:text-blue-200"
+            className="mti-search-box-header flex-1 min-w-[220px] rounded-lg bg-white/10 border border-white/25 px-4 py-2 text-xs font-bold text-white placeholder:text-blue-200 focus:outline-none"
           />
           <button
             type="button"
             onClick={() => setSearchText('')}
-            className="rounded-lg bg-[#FCCD03] px-4 py-2 text-xs font-extrabold text-[#00026E] cursor-pointer"
+            className="mti-cta-sheen rounded-lg bg-[#FCCD03] px-4 py-2 text-xs font-extrabold text-[#00026E] cursor-pointer"
           >
             Show All
           </button>
@@ -110,7 +127,7 @@ export function TourResultsView({
               <input
                 type="range"
                 min={1}
-                max={14}
+                max={sliderMaxDuration}
                 value={maxDuration}
                 onChange={(e) => setMaxDuration(Number(e.target.value))}
                 className="w-full accent-[#00026E]"
@@ -138,12 +155,15 @@ export function TourResultsView({
             return (
               <div
                 key={pkg.id}
-                className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-12"
+                className="mti-card-interactive rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-12"
               >
                 <div className="md:col-span-4 relative min-h-[190px] bg-slate-100">
                   <img
                     src={pkg.imageUrl || '/src/assets/images/dest_dubai_hotel_1796657924950.jpg'}
                     alt={pkg.title}
+                    onError={(e) => {
+                      e.currentTarget.src = '/src/assets/images/dest_dubai_hotel_1796657924950.jpg';
+                    }}
                     className="h-full w-full object-cover"
                     referrerPolicy="no-referrer"
                   />
@@ -195,7 +215,7 @@ export function TourResultsView({
                     <button
                       type="button"
                       onClick={() => onSelectTour(pkg)}
-                      className="rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-5 py-2.5 text-xs font-extrabold text-[#00026E] inline-flex items-center gap-1 cursor-pointer"
+                      className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eec100] px-5 py-2.5 text-xs font-extrabold text-[#00026E] inline-flex items-center gap-1 cursor-pointer"
                     >
                       View Details <ChevronRight className="h-4 w-4" />
                     </button>
@@ -233,8 +253,17 @@ export function TourDetailsView({
   const [cEmail, setCEmail] = useState(userProfile?.email || firebaseUser?.email || '');
   const [cPhone, setCPhone] = useState(userProfile?.phone || '');
   const [cMsg, setCMsg] = useState('');
+  const [bookError, setBookError] = useState('');
   const [consultSent, setConsultSent] = useState(false);
   const [consultErr, setConsultErr] = useState('');
+
+  useEffect(() => {
+    if (!cName && userProfile?.displayName) setCName(userProfile.displayName);
+    if (!cEmail && (userProfile?.email || firebaseUser?.email)) {
+      setCEmail(userProfile?.email || firebaseUser?.email || '');
+    }
+    if (!cPhone && userProfile?.phone) setCPhone(userProfile.phone);
+  }, [userProfile, firebaseUser, cName, cEmail, cPhone]);
 
   const activePromo: Promotion | null = useMemo(
     () =>
@@ -282,11 +311,24 @@ export function TourDetailsView({
     .filter(Boolean);
 
   const handleBookTour = () => {
+    const resolvedName = (cName || userProfile?.displayName || '').trim();
+    const resolvedEmail = (cEmail || userProfile?.email || firebaseUser?.email || '').trim();
+    const check = validateBookingInput({
+      customerName: resolvedName,
+      customerEmail: resolvedEmail,
+      checkInDate: startDate,
+      travelersCount: travelers,
+    });
+    if (!check.valid) {
+      setBookError(check.errors[0]);
+      return;
+    }
+    setBookError('');
     onProceedToPayment({
       bookingRef: generateBookingRef(),
       userId: firebaseUser?.uid || 'guest',
-      customerName: cName.trim() || userProfile?.displayName || 'Traveler',
-      customerEmail: cEmail.trim() || firebaseUser?.email || 'traveler@malihatravels.com',
+      customerName: resolvedName,
+      customerEmail: resolvedEmail,
       customerPhone: cPhone.trim(),
       bookingType: 'tour',
       title: tour.title,
@@ -333,7 +375,7 @@ export function TourDetailsView({
       });
       setConsultSent(true);
     } catch (err) {
-      setConsultErr(err instanceof Error ? err.message : 'Could not submit inquiry.');
+      setConsultErr(formatUserFacingError(err, 'Could not submit inquiry.'));
     }
   };
 
@@ -348,6 +390,9 @@ export function TourDetailsView({
           <img
             src={tour.imageUrl || '/src/assets/images/dest_dubai_hotel_1796657924950.jpg'}
             alt={tour.title}
+            onError={(e) => {
+              e.currentTarget.src = '/src/assets/images/dest_dubai_hotel_1796657924950.jpg';
+            }}
             className="w-full h-64 sm:h-80 object-cover"
             referrerPolicy="no-referrer"
           />
@@ -417,7 +462,32 @@ export function TourDetailsView({
                     className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Lead Traveler Name</label>
+                  <input
+                    type="text"
+                    value={cName}
+                    onChange={(e) => setCName(e.target.value)}
+                    placeholder="Full name"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email</label>
+                  <input
+                    type="email"
+                    value={cEmail}
+                    onChange={(e) => setCEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
+              {bookError && (
+                <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">
+                  {bookError}
+                </div>
+              )}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
                 <label className="text-xs font-bold text-[#00026E] flex items-center gap-1.5">
                   <Tag className="h-3.5 w-3.5" /> Have a Promo or Secret VIP Code?

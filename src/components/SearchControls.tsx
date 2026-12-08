@@ -11,17 +11,22 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ensureGlobalAirportsLoaded,
   findAirlineByCode,
   findAirportByCode,
+  getGlobalAirportsCount,
   HOTEL_DESTINATIONS,
   IATA_AIRLINES,
+  isGlobalAirportsDirectoryLoaded,
   searchHotelDestinations,
   searchIataAirlines,
   searchIataAirportsAndAirlines,
+  subscribeGlobalAirports,
   type IataAirline,
   type IataAirportEntry,
 } from '../lib/iataDirectory';
 import { AirlineLogo, CountryFlag } from './AirlineLogo';
+import { InlineSpinner } from './BrandEmblems';
 
 // --- Shared Outside-Click Hook ---
 function useClickOutside(ref: React.RefObject<HTMLElement | null>, active: boolean, onClose: () => void) {
@@ -68,13 +73,36 @@ export function FlightLocationCombobox({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [airlineFilter, setAirlineFilter] = useState<string>('');
+  const [airportsTotal, setAirportsTotal] = useState<number>(() => getGlobalAirportsCount());
+  const [airportsLoading, setAirportsLoading] = useState<boolean>(() => !isGlobalAirportsDirectoryLoaded());
   const wrapperRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useClickOutside(wrapperRef, open, () => setOpen(false));
 
   useEffect(() => {
+    const unsub = subscribeGlobalAirports(() => {
+      setAirportsTotal(getGlobalAirportsCount());
+      setAirportsLoading(false);
+    });
+    if (!isGlobalAirportsDirectoryLoaded()) {
+      void ensureGlobalAirportsLoaded().then((cnt) => {
+        setAirportsTotal(cnt);
+        setAirportsLoading(false);
+      });
+    }
+    return unsub;
+  }, []);
+
+  useEffect(() => {
     if (open) {
+      if (!isGlobalAirportsDirectoryLoaded()) {
+        setAirportsLoading(true);
+        void ensureGlobalAirportsLoaded().then((cnt) => {
+          setAirportsTotal(cnt);
+          setAirportsLoading(false);
+        });
+      }
       setTimeout(() => inputRef.current?.focus(), 20);
     } else {
       setQuery('');
@@ -82,10 +110,10 @@ export function FlightLocationCombobox({
     }
   }, [open]);
 
-  const selectedAirport = useMemo(() => findAirportByCode(value), [value]);
+  const selectedAirport = useMemo(() => findAirportByCode(value), [value, airportsTotal]);
 
   const { matchedAirlines, airports } = useMemo(() => {
-    const res = searchIataAirportsAndAirlines(query, 50);
+    const res = searchIataAirportsAndAirlines(query, 80);
     const filteredByExclude = res.airports.filter(
       (a) => !excludeCode || a.code.toUpperCase() !== excludeCode.toUpperCase(),
     );
@@ -96,7 +124,7 @@ export function FlightLocationCombobox({
       matchedAirlines: res.matchedAirlines,
       airports: finalAirports,
     };
-  }, [query, excludeCode, airlineFilter]);
+  }, [query, excludeCode, airlineFilter, airportsTotal]);
 
   const isHeader = variant === 'header';
   const isCompact = variant === 'compact';
@@ -108,10 +136,10 @@ export function FlightLocationCombobox({
         onClick={() => setOpen((o) => !o)}
         className={
           isHeader
-            ? 'w-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 text-left transition-colors cursor-pointer'
+            ? 'mti-search-box-header w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-left cursor-pointer'
             : isCompact
-              ? 'w-full rounded-lg border border-slate-200 bg-white hover:border-[#00026E]/50 px-3 py-2 text-left transition-colors cursor-pointer'
-              : 'w-full rounded-xl border border-slate-200 bg-white hover:border-[#00026E]/50 px-3.5 py-2.5 text-left transition-colors cursor-pointer'
+              ? 'mti-search-box w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-left cursor-pointer'
+              : 'mti-search-box w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer'
         }
       >
         {label && (
@@ -166,7 +194,7 @@ export function FlightLocationCombobox({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-2 z-50 w-[min(94vw,430px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-2 z-50 w-[min(94vw,430px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
           {/* Search input header */}
           <div className="p-3 bg-slate-50 border-b border-slate-200">
             <div className="relative">
@@ -207,7 +235,7 @@ export function FlightLocationCombobox({
                     const isActive = airlineFilter === al.code;
                     return (
                       <button
-                        key={al.code}
+                        key={`${al.code}-${al.icao}-${al.name}`}
                         type="button"
                         onClick={() => setAirlineFilter(isActive ? '' : al.code)}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold transition-all cursor-pointer ${
@@ -245,8 +273,8 @@ export function FlightLocationCombobox({
                       onChange(airport.code, airport);
                       setOpen(false);
                     }}
-                    className={`w-full px-3.5 py-2.5 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-[#FCCD03]/18' : 'hover:bg-slate-50'
+                    className={`w-full px-3.5 py-2.5 text-left flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                      isSelected ? 'bg-[#FCCD03]/18' : 'hover:bg-blue-50/50 hover:pl-4'
                     }`}
                   >
                     <div className="flex items-start gap-2.5 min-w-0">
@@ -285,6 +313,16 @@ export function FlightLocationCombobox({
                   </button>
                 );
               })
+            )}
+          </div>
+          <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[10px] font-semibold text-slate-500">
+            <span>
+              {airportsTotal.toLocaleString()} Global IATA Airports · {IATA_AIRLINES.length} Airlines
+            </span>
+            {airportsLoading && (
+              <span className="inline-flex items-center gap-1 text-[#00026E]">
+                <InlineSpinner size="xs" tone="navy" /> Indexing global codes...
+              </span>
             )}
           </div>
         </div>
@@ -342,8 +380,8 @@ export function HotelDestinationCombobox({
         onClick={() => setOpen((o) => !o)}
         className={
           isHeader
-            ? 'w-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 text-left transition-colors cursor-pointer'
-            : 'w-full rounded-xl border border-slate-200 bg-white hover:border-[#00026E]/50 px-3.5 py-2.5 text-left transition-colors cursor-pointer'
+            ? 'mti-search-box-header w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-left cursor-pointer'
+            : 'mti-search-box w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer'
         }
       >
         {label && (
@@ -384,7 +422,7 @@ export function HotelDestinationCombobox({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-2 z-50 w-[min(94vw,410px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-2 z-50 w-[min(94vw,410px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
           <div className="p-3 bg-slate-50 border-b border-slate-200">
             <div className="relative">
               <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -438,8 +476,8 @@ export function HotelDestinationCombobox({
                     onChange(dest.city);
                     setOpen(false);
                   }}
-                  className={`w-full px-3.5 py-2.5 text-left flex items-start justify-between gap-3 transition-colors cursor-pointer ${
-                    isSelected ? 'bg-[#FCCD03]/18' : 'hover:bg-slate-50'
+                  className={`w-full px-3.5 py-2.5 text-left flex items-start justify-between gap-3 transition-all cursor-pointer ${
+                    isSelected ? 'bg-[#FCCD03]/18' : 'hover:bg-blue-50/50 hover:pl-4'
                   }`}
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
@@ -499,14 +537,14 @@ export function AirlineCombobox({
   }, [open]);
 
   const current = useMemo(() => findAirlineByCode(airlineCode), [airlineCode]);
-  const results = useMemo(() => searchIataAirlines(query, 50), [query]);
+  const results = useMemo(() => searchIataAirlines(query, 80), [query]);
 
   return (
     <div ref={wrapperRef} className={`relative ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="w-full rounded-xl border border-slate-200 bg-white hover:border-[#00026E]/60 px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer"
+        className="mti-search-box w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left flex items-center justify-between gap-2 cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <AirlineLogo code={airlineCode || 'BG'} name={airlineName} size="sm" />
@@ -528,7 +566,7 @@ export function AirlineCombobox({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 w-[min(92vw,390px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
+        <div className="mti-dropdown-enter absolute left-0 top-full mt-1.5 z-50 w-[min(92vw,390px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900">
           <div className="p-2.5 bg-slate-50 border-b border-slate-200">
             <div className="relative">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -556,7 +594,7 @@ export function AirlineCombobox({
               const selected = al.code === airlineCode.toUpperCase();
               return (
                 <button
-                  key={al.code}
+                  key={`${al.code}-${al.icao}-${al.name}`}
                   type="button"
                   onClick={() => {
                     onSelect(al);
@@ -573,7 +611,7 @@ export function AirlineCombobox({
                       <p className="text-[10px] text-slate-500 flex items-center gap-1.5 truncate">
                         <CountryFlag countryCode={al.countryCode} countryName={al.country} size="sm" />
                         <span>{al.country}</span>
-                        <span>· ICAO {al.icao}</span>
+                        <span>· ICAO {al.icao}{al.prefix3 ? ` · #${al.prefix3}` : ''}</span>
                       </p>
                     </div>
                   </div>
@@ -735,8 +773,8 @@ export function TravelDatePicker({
           onClick={() => (open ? setOpen(false) : openPicker('start'))}
           className={
             isHeader
-              ? 'w-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 text-left transition-colors cursor-pointer'
-              : 'w-full rounded-xl border border-slate-200 bg-white hover:border-[#00026E]/50 px-3.5 py-2.5 text-left transition-colors cursor-pointer'
+              ? 'mti-search-box-header w-full rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-left cursor-pointer'
+              : 'mti-search-box w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left cursor-pointer'
           }
         >
           <span
@@ -757,8 +795,8 @@ export function TravelDatePicker({
         <div
           className={
             isHeader
-              ? 'grid grid-cols-2 rounded-xl bg-white/10 border border-white/20 overflow-hidden'
-              : 'grid grid-cols-2 rounded-xl border border-slate-200 bg-white overflow-hidden'
+              ? 'mti-search-box-header grid grid-cols-2 rounded-xl bg-white/10 border border-white/20 overflow-hidden'
+              : 'mti-search-box grid grid-cols-2 rounded-xl border border-slate-200 bg-white overflow-hidden'
           }
         >
           <button
@@ -814,7 +852,7 @@ export function TravelDatePicker({
 
       {open && (
         <div
-          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full mt-2 z-50 w-[min(94vw,336px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900`}
+          className={`mti-dropdown-enter absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full mt-2 z-50 w-[min(94vw,336px)] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-900`}
         >
           {/* Calendar Header */}
           <div className="bg-[#00026E] text-white px-4 py-3 flex items-center justify-between">

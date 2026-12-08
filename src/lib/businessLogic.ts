@@ -6,6 +6,7 @@ import type {
   Promotion,
   TravelPackage,
   UserProfile,
+  UserRole,
 } from './types.ts';
 
 export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
@@ -26,6 +27,10 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   storyTitle: 'Season of Travel',
   storySubtitle: 'Real traveler diaries, executive itineraries, and curated escapes crafted by Maliha Travels International.',
   enableFlights: true,
+  enableMultiCityFlights: true,
+  multiCityMaxLegs: 4,
+  enableGdsClassMatrix: true,
+  gdsDefaultSortOrder: 'lowest_first',
   enableHotels: true,
   enableTours: true,
   enableVisa: true,
@@ -345,6 +350,7 @@ export function validateSettingsInput(input: {
   hotelMarkupPercent: number;
   serviceFeeFlat: number;
   taxPercent: number;
+  multiCityMaxLegs?: number;
 }): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   if (!input.companyName || input.companyName.trim().length < 2) {
@@ -364,6 +370,12 @@ export function validateSettingsInput(input: {
   }
   if (input.taxPercent < 0 || input.taxPercent > 50) {
     errors.push('Tax rate must be between 0% and 50%.');
+  }
+  if (
+    input.multiCityMaxLegs !== undefined &&
+    (!Number.isFinite(input.multiCityMaxLegs) || input.multiCityMaxLegs < 2 || input.multiCityMaxLegs > 4)
+  ) {
+    errors.push('Multi-city maximum legs must be between 2 and 4.');
   }
   return { valid: errors.length === 0, errors };
 }
@@ -414,3 +426,109 @@ export function generateBookingRef(): string {
   const rand = Math.floor(10000000 + Math.random() * 90000000);
   return `INVWE${rand}`;
 }
+
+export function formatUserFacingError(
+  err: unknown,
+  fallback = 'Operation failed. Please try again.',
+): string {
+  let raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : fallback;
+
+  if (!raw || !raw.trim()) return fallback;
+
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; operationType?: string };
+      if (parsed?.error) raw = parsed.error;
+    } catch {
+      // Keep original text if JSON parse fails
+    }
+  }
+
+  const lower = raw.toLowerCase();
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'You do not have permission for this action. Please sign in with a verified account or contact support.';
+  }
+  if (lower.includes('failed-precondition') || lower.includes('requires an index')) {
+    return 'This query is syncing its index. Please refresh in a moment.';
+  }
+  if (lower.includes('unavailable') || lower.includes('client is offline') || lower.includes('network')) {
+    return 'Network connection interrupted. Please check your connection and try again.';
+  }
+  if (lower.includes('invalid-argument')) {
+    return 'One or more fields contain invalid values. Please review and try again.';
+  }
+  if (lower.includes('popup-closed-by-user')) {
+    return 'Sign-in popup was closed before completing authentication.';
+  }
+  if (lower.includes('unauthorized-domain')) {
+    return 'This domain is not authorized for sign-in yet. Contact support or use email sign-in.';
+  }
+
+  return raw.replace(/^Firebase:\s*/i, '').replace(/\s*\(auth\/[^)]+\)\.?$/i, '').trim() || fallback;
+}
+
+export function canAccessAdminConsole(role: UserRole | undefined | null, isBootstrapOrAdminRecord = false): boolean {
+  return isBootstrapOrAdminRecord || role === 'admin';
+}
+
+export function canAccessManagerPortal(role: UserRole | undefined | null, isBootstrapOrAdminRecord = false): boolean {
+  return canAccessAdminConsole(role, isBootstrapOrAdminRecord) || role === 'manager';
+}
+
+export function canAccessStaffDesk(role: UserRole | undefined | null, isBootstrapOrAdminRecord = false): boolean {
+  return canAccessManagerPortal(role, isBootstrapOrAdminRecord) || role === 'staff';
+}
+
+export function isCustomerTicketReady(booking: Pick<Booking, 'ticketDeliveryStatus' | 'ticketNumber' | 'reservationPnr' | 'airlinePnr'>): boolean {
+  const delivery = booking.ticketDeliveryStatus ?? 'pending';
+  if (delivery !== 'delivered' && delivery !== 'issued') {
+    return false;
+  }
+  return Boolean(
+    (booking.ticketNumber && booking.ticketNumber.trim()) ||
+    (booking.reservationPnr && booking.reservationPnr.trim()) ||
+    (booking.airlinePnr && booking.airlinePnr.trim()),
+  );
+}
+
+export function getCustomerTicketDisplay(booking: Booking): {
+  ready: boolean;
+  isReady: boolean;
+  deliveryStatus: 'pending' | 'issued' | 'delivered';
+  deliveryLabel: string;
+  reservationPnr: string;
+  airlinePnr: string;
+  ticketNumber: string;
+} {
+  const ready = isCustomerTicketReady(booking);
+  const deliveryStatus: 'pending' | 'issued' | 'delivered' = ready
+    ? (booking.ticketDeliveryStatus === 'delivered' ? 'delivered' : 'issued')
+    : 'pending';
+  if (!ready) {
+    return {
+      ready: false,
+      isReady: false,
+      deliveryStatus,
+      deliveryLabel: 'Pending Issuance — Awaiting MTI Desk Delivery',
+      reservationPnr: 'Pending Desk Issuance',
+      airlinePnr: 'Pending Desk Issuance',
+      ticketNumber: 'Pending Desk Issuance',
+    };
+  }
+  return {
+    ready: true,
+    isReady: true,
+    deliveryStatus,
+    deliveryLabel: booking.ticketDeliveryStatus === 'delivered' ? 'E-Ticket Delivered' : 'PNR Issued',
+    reservationPnr: booking.reservationPnr || booking.externalRef || 'Assigned',
+    airlinePnr: booking.airlinePnr || 'Assigned',
+    ticketNumber: booking.ticketNumber || 'Issued at Desk',
+  };
+}
+
+

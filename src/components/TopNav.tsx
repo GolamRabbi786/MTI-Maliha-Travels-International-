@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { MTIAirlineLogo, ServiceEmblem, type ServiceEmblemId } from './BrandEmblems.tsx';
 
 export type AppRoute =
   | 'home'
@@ -35,6 +36,8 @@ export type AppRoute =
   | 'bookings'
   | 'saved'
   | 'reviews'
+  | 'staff'
+  | 'manager'
   | 'admin';
 
 export type ProfileSection = 'personal' | 'travelers' | 'settings';
@@ -56,99 +59,7 @@ export function MTILogo({
   compact?: boolean;
   brandShortName?: string;
 }) {
-  const uidPrefix = light ? 'mtiLight' : 'mtiDark';
-  return (
-    <span className="inline-flex items-center gap-2.5 select-none group">
-      <svg
-        className="h-10 w-10 shrink-0 drop-shadow-xs transition-transform duration-200 group-hover:scale-[1.03]"
-        viewBox="0 0 48 48"
-        fill="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={`${uidPrefix}Shield`} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor={light ? '#1E3A8A' : '#00026E'} />
-            <stop offset="55%" stopColor={light ? '#0F172A' : '#0A1C88'} />
-            <stop offset="100%" stopColor={light ? '#172554' : '#06115E'} />
-          </linearGradient>
-          <linearGradient id={`${uidPrefix}Gold`} x1="10" y1="8" x2="38" y2="38" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#FFF08A" />
-            <stop offset="50%" stopColor="#FCCD03" />
-            <stop offset="100%" stopColor="#D97706" />
-          </linearGradient>
-        </defs>
-
-        {/* Diamond-cut Outer Emblem Badge */}
-        <rect
-          x="3"
-          y="3"
-          width="42"
-          height="42"
-          rx="13"
-          fill={light ? 'rgba(255,255,255,0.1)' : `url(#${uidPrefix}Shield)`}
-          stroke={`url(#${uidPrefix}Gold)`}
-          strokeWidth="1.6"
-        />
-
-        {/* Inner Meridian Arc */}
-        <circle
-          cx="24"
-          cy="24"
-          r="15"
-          stroke={light ? 'rgba(255,255,255,0.2)' : 'rgba(252,205,3,0.22)'}
-          strokeWidth="1"
-        />
-        <path
-          d="M12 31C16.2 35.4 23.4 37.2 30.2 34.4C35.8 32.1 38.8 26.6 38.6 20.5"
-          stroke={`url(#${uidPrefix}Gold)`}
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-
-        {/* Stylized M Crest + Ascending Widebody Wing */}
-        <path
-          d="M12.5 29.5L17.8 18.5L22.2 24.8L27.5 16.5L35.2 13.2L30.8 20.6L26.5 29.2L22.2 28.1L17.4 24.4L15.1 29.5H12.5Z"
-          fill={`url(#${uidPrefix}Gold)`}
-        />
-        {/* Crisp Aviation Fuselage Contrail */}
-        <path
-          d="M13 24.5C19.5 22.8 27.2 19.2 35.8 12.6L37.4 14.1C30.4 20.8 22.5 25.1 14.8 26.9L13 24.5Z"
-          fill="#FFFFFF"
-        />
-        <circle cx="37.2" cy="12.3" r="1.6" fill="#FCCD03" />
-      </svg>
-
-      <span className="flex flex-col text-left leading-none">
-        <span className="inline-flex items-center gap-1.5">
-          <span
-            className={`font-['Plus_Jakarta_Sans'] text-[16px] sm:text-[18px] font-extrabold tracking-tight ${
-              light ? 'text-white' : 'text-[#00026E]'
-            }`}
-          >
-            Maliha Travels
-          </span>
-          <span
-            className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black tracking-wider border ${
-              light
-                ? 'bg-[#FCCD03] text-[#00026E] border-[#FFE875]'
-                : 'bg-[#00026E] text-[#FCCD03] border-[#00026E]'
-            }`}
-          >
-            {brandShortName || 'MTI'}
-          </span>
-        </span>
-        {!compact && (
-          <span
-            className={`mt-1 text-[9px] font-extrabold uppercase tracking-[0.23em] ${
-              light ? 'text-[#FCCD03]' : 'text-amber-600'
-            }`}
-          >
-            International
-          </span>
-        )}
-      </span>
-    </span>
-  );
+  return <MTIAirlineLogo light={light} compact={compact} brandShortName={brandShortName} />;
 }
 
 export function TopNav({
@@ -158,22 +69,21 @@ export function TopNav({
   onOpenChat,
   onOpenAuth,
 }: TopNavProps) {
-  const { firebaseUser, userProfile, isStaffOrAdmin, currency, setCurrency, settings, signOut } =
+  const { firebaseUser, userProfile, isAdmin, isManager, isStaff, currency, setCurrency, settings, signOut } =
     useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const allNavTabs: {
-    id: 'flight' | 'hotel' | 'tour' | 'visa' | 'giftcard';
+    id: ServiceEmblemId;
     label: string;
-    icon: typeof Plane;
     targetRoute: AppRoute;
     enabled: boolean;
   }[] = [
-    { id: 'flight', label: 'Flight', icon: Plane, targetRoute: 'home', enabled: settings.enableFlights !== false },
-    { id: 'hotel', label: 'Hotel', icon: BedDouble, targetRoute: 'home', enabled: settings.enableHotels !== false },
-    { id: 'tour', label: 'Tour', icon: MapIcon, targetRoute: 'home', enabled: settings.enableTours !== false },
-    { id: 'visa', label: 'Visa', icon: FileCheck2, targetRoute: 'visa', enabled: settings.enableVisa !== false },
-    { id: 'giftcard', label: 'Gift Card', icon: Gift, targetRoute: 'giftcard', enabled: settings.enableGiftCards !== false },
+    { id: 'flight', label: 'Flight', targetRoute: 'home', enabled: settings.enableFlights !== false },
+    { id: 'hotel', label: 'Hotel', targetRoute: 'home', enabled: settings.enableHotels !== false },
+    { id: 'tour', label: 'Tour', targetRoute: 'home', enabled: settings.enableTours !== false },
+    { id: 'visa', label: 'Visa', targetRoute: 'visa', enabled: settings.enableVisa !== false },
+    { id: 'giftcard', label: 'Gift Card', targetRoute: 'giftcard', enabled: settings.enableGiftCards !== false },
   ];
   const navTabs = allNavTabs.filter((t) => t.enabled);
 
@@ -202,19 +112,18 @@ export function TopNav({
       )}
 
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200/80 shadow-[0_1px_4px_rgba(0,2,110,0.04)]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1280px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() => onNavigate('home', { serviceTab: 'flight' })}
-            className="shrink-0 focus:outline-none cursor-pointer"
+            className="min-w-0 shrink focus:outline-none cursor-pointer"
             aria-label="Maliha Travels International Home"
           >
             <MTILogo brandShortName={settings.brandShortName} />
           </button>
 
-          <nav className="hidden md:flex items-center gap-1" aria-label="Travel Services">
+          <nav className="hidden md:flex items-center gap-1 lg:gap-2" aria-label="Travel Services">
             {navTabs.map((tab) => {
-              const Icon = tab.icon;
               const active = isServiceActive(tab.id);
               return (
                 <button
@@ -225,20 +134,20 @@ export function TopNav({
                     else if (tab.id === 'giftcard') onNavigate('giftcard');
                     else onNavigate('home', { serviceTab: tab.id });
                   }}
-                  className={`flex flex-col items-center justify-center px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`group flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer border-b-2 ${
                     active
-                      ? 'text-[#00026E] border-b-2 border-[#FCCD03]'
-                      : 'text-slate-600 hover:text-[#00026E] hover:bg-slate-50'
+                      ? 'text-[#00026E] border-[#FCCD03] bg-[#00026E]/4'
+                      : 'text-slate-600 border-transparent hover:text-[#00026E] hover:bg-slate-50'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 mb-0.5 ${active ? 'text-[#00026E]' : 'text-slate-500'}`} />
+                  <ServiceEmblem id={tab.id} active={active} size="sm" />
                   <span>{tab.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => setCurrency(currency === 'BDT' ? 'USD' : 'BDT')}
@@ -252,7 +161,8 @@ export function TopNav({
             <button
               type="button"
               onClick={onOpenChat}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#00026E] hover:bg-slate-100 transition-colors cursor-pointer"
+              aria-label="Live Support Chat"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#00026E] hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <MessageSquare className="h-4 w-4 text-[#00026E]" />
               <span className="hidden sm:inline">Chat</span>
@@ -272,16 +182,25 @@ export function TopNav({
                 </span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => onOpenAuth('signin')}
-                className="rounded-lg bg-[#00026E] hover:bg-[#081B4B] px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-              >
-                Sign In
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('signin')}
+                  className="rounded-lg bg-[#00026E] hover:bg-[#081B4B] px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenAuth('signup')}
+                  className="hidden sm:inline-flex rounded-lg bg-[#FCCD03] hover:bg-[#eec100] px-3.5 py-2 text-xs font-bold text-[#00026E] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  Sign Up
+                </button>
+              </div>
             )}
 
-            {isStaffOrAdmin && (
+            {isAdmin && (
               <button
                 type="button"
                 onClick={() => onNavigate('admin')}
@@ -293,6 +212,36 @@ export function TopNav({
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 <span>Admin Panel</span>
+              </button>
+            )}
+
+            {!isAdmin && isManager && (
+              <button
+                type="button"
+                onClick={() => onNavigate('manager')}
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  activeRoute === 'manager'
+                    ? 'bg-[#FCCD03] text-[#00026E]'
+                    : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
+                }`}
+              >
+                <Briefcase className="h-3.5 w-3.5" />
+                <span>Manager Portal</span>
+              </button>
+            )}
+
+            {!isAdmin && !isManager && isStaff && (
+              <button
+                type="button"
+                onClick={() => onNavigate('staff')}
+                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  activeRoute === 'staff'
+                    ? 'bg-[#FCCD03] text-[#00026E]'
+                    : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Staff Desk</span>
               </button>
             )}
 
@@ -355,9 +304,9 @@ export function TopNav({
                       <button
                         type="button"
                         onClick={() => { setDrawerOpen(false); onNavigate('home', { serviceTab: 'flight' }); }}
-                        className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
+                        className="group flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
                       >
-                        <Plane className="h-4 w-4 text-slate-500" /> Flight
+                        <ServiceEmblem id="flight" size="sm" /> Flight
                       </button>
                     </li>
                   )}
@@ -366,9 +315,9 @@ export function TopNav({
                       <button
                         type="button"
                         onClick={() => { setDrawerOpen(false); onNavigate('home', { serviceTab: 'hotel' }); }}
-                        className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
+                        className="group flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
                       >
-                        <BedDouble className="h-4 w-4 text-slate-500" /> Hotel
+                        <ServiceEmblem id="hotel" size="sm" /> Hotel
                       </button>
                     </li>
                   )}
@@ -377,9 +326,9 @@ export function TopNav({
                       <button
                         type="button"
                         onClick={() => { setDrawerOpen(false); onNavigate('home', { serviceTab: 'tour' }); }}
-                        className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
+                        className="group flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
                       >
-                        <MapIcon className="h-4 w-4 text-slate-500" /> Tour
+                        <ServiceEmblem id="tour" size="sm" /> Tour
                       </button>
                     </li>
                   )}
@@ -388,9 +337,9 @@ export function TopNav({
                       <button
                         type="button"
                         onClick={() => { setDrawerOpen(false); onNavigate('visa'); }}
-                        className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
+                        className="group flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
                       >
-                        <FileCheck2 className="h-4 w-4 text-slate-500" /> Visa
+                        <ServiceEmblem id="visa" size="sm" /> Visa
                       </button>
                     </li>
                   )}
@@ -405,9 +354,9 @@ export function TopNav({
                       <button
                         type="button"
                         onClick={() => { setDrawerOpen(false); onNavigate('giftcard'); }}
-                        className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
+                        className="group flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
                       >
-                        <Gift className="h-4 w-4 text-slate-500" /> Gift Card
+                        <ServiceEmblem id="giftcard" size="sm" /> Gift Card
                       </button>
                     </li>
                   )}
@@ -481,7 +430,7 @@ export function TopNav({
                       <UserIcon className="h-4 w-4 text-slate-500" /> Profile
                     </button>
                   </li>
-                  {isStaffOrAdmin && (
+                  {isAdmin && (
                     <li>
                       <button
                         type="button"
@@ -489,6 +438,28 @@ export function TopNav({
                         className="flex items-center gap-2.5 text-blue-700 font-bold cursor-pointer"
                       >
                         <ShieldCheck className="h-4 w-4" /> Business Admin Panel
+                      </button>
+                    </li>
+                  )}
+                  {isManager && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => { setDrawerOpen(false); onNavigate('manager'); }}
+                        className="flex items-center gap-2.5 text-indigo-700 font-bold cursor-pointer"
+                      >
+                        <Briefcase className="h-4 w-4" /> Operations Manager Portal
+                      </button>
+                    </li>
+                  )}
+                  {isStaff && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => { setDrawerOpen(false); onNavigate('staff'); }}
+                        className="flex items-center gap-2.5 text-teal-700 font-bold cursor-pointer"
+                      >
+                        <ShieldCheck className="h-4 w-4" /> Ticketing Staff Desk
                       </button>
                     </li>
                   )}

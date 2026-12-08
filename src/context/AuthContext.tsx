@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
@@ -10,7 +10,7 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { auth, BOOTSTRAP_ADMIN_EMAIL } from '../lib/firebase.ts';
+import { auth, isBootstrapAdminEmail } from '../lib/firebase.ts';
 import {
   checkIsAdmin,
   deleteSavedItemDoc,
@@ -23,7 +23,13 @@ import {
   fetchSavedItems,
   saveItemDoc,
 } from '../lib/firestoreService.ts';
-import { DEFAULT_BUSINESS_SETTINGS, formatMoneyDisplay } from '../lib/businessLogic.ts';
+import {
+  canAccessAdminConsole,
+  canAccessManagerPortal,
+  canAccessStaffDesk,
+  DEFAULT_BUSINESS_SETTINGS,
+  formatMoneyDisplay,
+} from '../lib/businessLogic.ts';
 import {
   STARTER_MANUAL_FLIGHTS,
   STARTER_PACKAGES,
@@ -37,6 +43,7 @@ import type {
   SavedItem,
   TravelPackage,
   UserProfile,
+  UserRole,
   VisaCountry,
 } from '../lib/types.ts';
 
@@ -46,7 +53,10 @@ interface AuthContextValue {
   authReady: boolean;
   firebaseUser: User | null;
   userProfile: UserProfile | null;
+  userRole: UserRole;
   isAdmin: boolean;
+  isManager: boolean;
+  isStaff: boolean;
   isStaffOrAdmin: boolean;
   settings: BusinessSettings;
   currency: DisplayCurrency;
@@ -82,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [visaCountries, setVisaCountries] = useState<VisaCountry[]>(STARTER_VISA_COUNTRIES);
   const [manualFlights, setManualFlights] = useState<ManualFlight[]>(STARTER_MANUAL_FLIGHTS);
   const [savedItems, setSavedItems] = useState<SavedItem[]>([]);
+  const syncInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
 
   const refreshSettings = useCallback(async () => {
     try {
@@ -123,14 +134,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const syncUser = useCallback(async (user: User | null) => {
+  const syncUserStrict = useCallback(async (user: User | null) => {
     if (!user) {
       setUserProfile(null);
       setHasAdminDoc(false);
       setSavedItems([]);
       return;
     }
-    try {
+    const existingPromise = syncInFlightRef.current.get(user.uid);
+    if (existingPromise) {
+      return existingPromise;
+    }
+    const task = (async () => {
       const profile = await ensureUserProfile({
         uid: user.uid,
         email: user.email,
@@ -145,10 +160,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ]);
       setHasAdminDoc(adminExists);
       setSavedItems(saved);
-    } catch (err) {
-      console.error('Failed to synchronize user profile:', err);
-    }
+    })().finally(() => {
+      syncInFlightRef.current.delete(user.uid);
+    });
+    syncInFlightRef.current.set(user.uid, task);
+    return task;
   }, []);
+
+  const syncUser = useCallback(
+    async (user: User | null) => {
+      try {
+        await syncUserStrict(user);
+      } catch (err) {
+        console.error('Failed to synchronize user profile:', err);
+      }
+    },
+    [syncUserStrict],
+  );
 
   useEffect(() => {
     void refreshSettings();
@@ -171,19 +199,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const toggleSavedItem = useCallback(
     async (item: Omit<SavedItem, 'userId' | 'createdAt'>): Promise<boolean> => {
-      if (!auth.currentUser) return false;
+      if (!auth.currentUser || !auth.currentUser.emailVerified) return false;
       const uid = auth.currentUser.uid;
       const safeId = item.id.replace(/[^a-zA-Z0-9_-]/g, '_');
       const exists = savedItems.some((s) => s.id === safeId || s.id === item.id);
-      if (exists) {
-        await deleteSavedItemDoc(uid, safeId);
-        setSavedItems((prev) => prev.filter((s) => s.id !== safeId && s.id !== item.id));
-        return false;
-      } else {
-        await saveItemDoc(uid, { ...item, id: safeId });
-        const fresh = await fetchSavedItems(uid).catch(() => []);
-        setSavedItems(fresh);
-        return true;
+      try {
+        if (exists) {
+          await deleteSavedItemDoc(uid, safeId);
+          setSavedItems((prev) => prev.filter((s) => s.id !== safeId && s.id !== item.id));
+          return false;
+        } else {
+          await saveItemDoc(uid, { ...item, id: safeId });
+          const fresh = await fetchSavedItems(uid).catch(() => []);
+          setSavedItems(fresh);
+          return true;
+        }
+      } catch {
+        return exists;
       }
     },
     [savedItems],
@@ -197,13 +229,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = useCallback(async () => {
     const provider = new GoogleAuthProvider();
+    provider.addScope('email');
+    provider.addScope('profile');
     provider.setCustomParameters({ prompt: 'select_account' });
-    await signInWithPopup(auth, provider);
-  }, []);
+    const cred = await signInWithPopup(auth, provider);
+    setFirebaseUser(cred.user);
+    await syncUserStrict(cred.user);
+  }, [syncUserStrict]);
 
-  const signInWithEmail = useCallback(async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
-  }, []);
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      setFirebaseUser(cred.user);
+      await syncUserStrict(cred.user);
+    },
+    [syncUserStrict],
+  );
 
   const registerWithEmail = useCallback(
     async (name: string, email: string, password: string) => {
@@ -216,9 +257,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Non-fatal if verification email rate-limited
       }
-      await syncUser(cred.user);
+      setFirebaseUser(cred.user);
+      await syncUserStrict(cred.user);
     },
-    [syncUser],
+    [syncUserStrict],
   );
 
   const resendVerification = useCallback(async () => {
@@ -235,17 +277,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isBootstrappedAdmin = Boolean(
-    firebaseUser?.emailVerified &&
-      firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL,
+    firebaseUser?.emailVerified && isBootstrapAdminEmail(firebaseUser.email),
   );
-  const isAdmin = Boolean(
-    hasAdminDoc || isBootstrappedAdmin || userProfile?.role === 'admin',
-  );
-  const isStaffOrAdmin = Boolean(
-    isAdmin ||
-      (userProfile?.accountStatus === 'active' &&
-        (userProfile.role === 'staff' || userProfile.role === 'manager')),
-  );
+  const isSuspended = userProfile?.accountStatus === 'suspended';
+  const effectiveRole = isSuspended ? undefined : userProfile?.role;
+  const hasActiveAdminAccess = Boolean(isBootstrappedAdmin || (!isSuspended && hasAdminDoc));
+
+  const isAdmin = canAccessAdminConsole(effectiveRole, hasActiveAdminAccess);
+  const isManager = canAccessManagerPortal(effectiveRole, hasActiveAdminAccess);
+  const isStaff = canAccessStaffDesk(effectiveRole, hasActiveAdminAccess);
+  const isStaffOrAdmin = isStaff;
+  const userRole: UserRole = isAdmin
+    ? 'admin'
+    : isManager
+      ? 'manager'
+      : isStaff
+        ? 'staff'
+        : 'customer';
 
   return (
     <AuthContext.Provider
@@ -253,7 +301,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authReady,
         firebaseUser,
         userProfile,
+        userRole,
         isAdmin,
+        isManager,
+        isStaff,
         isStaffOrAdmin,
         settings,
         currency,
