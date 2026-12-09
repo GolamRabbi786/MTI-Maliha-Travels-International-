@@ -40,7 +40,8 @@ service cloud.firestore {
       return isVerified() && request.auth.token.email is string && (
         request.auth.token.email.lower() == 'abubokkor3.1416@gmail.com' ||
         request.auth.token.email.lower() == 'mdharunorroshid2000786@gmail.com' ||
-        request.auth.token.email.lower() == 'golamrabbiofficial786@gmail.com'
+        request.auth.token.email.lower() == 'golamrabbiofficial786@gmail.com' ||
+        request.auth.token.email.lower() == 'husanayarabegum@gmail.com'
       );
     }
 
@@ -204,6 +205,7 @@ service cloud.firestore {
           'checkInDate', 'checkOutDate', 'travelersCount', 'passengers',
           'baseAmount', 'markupAmount', 'taxAmount', 'discountAmount', 'totalAmount', 'currency',
           'provider', 'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
+          'airlineManageUrl', 'airlineTicketUrl',
           'ticketDeliveryStatus', 'ticketDeliveredAt', 'promoCode', 'paymentMethod', 'addonsSummary',
           'status', 'paymentStatus', 'notes', 'itineraryMeta', 'createdAt', 'updatedAt'
         ])
@@ -233,6 +235,8 @@ service cloud.firestore {
         && (!('reservationPnr' in data) || (data.reservationPnr is string && data.reservationPnr.size() <= 40))
         && (!('airlinePnr' in data) || (data.airlinePnr is string && data.airlinePnr.size() <= 40))
         && (!('ticketNumber' in data) || (data.ticketNumber is string && data.ticketNumber.size() <= 120))
+        && (!('airlineManageUrl' in data) || (data.airlineManageUrl is string && data.airlineManageUrl.size() <= 500))
+        && (!('airlineTicketUrl' in data) || (data.airlineTicketUrl is string && data.airlineTicketUrl.size() <= 500))
         && (!('ticketDeliveryStatus' in data) || (data.ticketDeliveryStatus in ['pending', 'issued', 'delivered']))
         && (!('ticketDeliveredAt' in data) || (data.ticketDeliveredAt is string && data.ticketDeliveredAt.size() <= 40))
         && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 40))
@@ -432,7 +436,7 @@ service cloud.firestore {
           'heroHeadline', 'heroSubtitle', 'storyTag', 'storyTitle', 'storySubtitle',
           'enableFlights', 'enableMultiCityFlights', 'multiCityMaxLegs', 'enableGdsClassMatrix', 'gdsDefaultSortOrder',
           'enableHotels', 'enableTours', 'enableVisa', 'enableGiftCards',
-          'enabledPaymentMethods', 'paymentGatewayNote',
+          'enabledPaymentMethods', 'enabledCardNetworks', 'paymentGatewayNote',
           'defaultCurrency', 'exchangeRateBdt', 'flightMarkupPercent', 'hotelMarkupPercent',
           'serviceFeeFlat', 'taxPercent', 'announcementBanner', 'maintenanceMode',
           'allowNewRegistrations', 'updatedBy', 'updatedAt'
@@ -462,6 +466,7 @@ service cloud.firestore {
         && (!('enableVisa' in data) || data.enableVisa is bool)
         && (!('enableGiftCards' in data) || data.enableGiftCards is bool)
         && (!('enabledPaymentMethods' in data) || (data.enabledPaymentMethods is list && data.enabledPaymentMethods.size() <= 20))
+        && (!('enabledCardNetworks' in data) || (data.enabledCardNetworks is list && data.enabledCardNetworks.size() <= 12))
         && (!('paymentGatewayNote' in data) || (data.paymentGatewayNote is string && data.paymentGatewayNote.size() <= 400))
         && data.defaultCurrency is string && data.defaultCurrency.size() >= 3 && data.defaultCurrency.size() <= 8
         && (!('exchangeRateBdt' in data) || (data.exchangeRateBdt is number && data.exchangeRateBdt >= 1 && data.exchangeRateBdt <= 1000))
@@ -667,6 +672,8 @@ service cloud.firestore {
             !('reservationPnr' in incoming()) &&
             !('airlinePnr' in incoming()) &&
             !('ticketNumber' in incoming()) &&
+            !('airlineManageUrl' in incoming()) &&
+            !('airlineTicketUrl' in incoming()) &&
             !('ticketDeliveredAt' in incoming()) &&
             (!('ticketDeliveryStatus' in incoming()) || incoming().ticketDeliveryStatus == 'pending')
           )
@@ -684,6 +691,7 @@ service cloud.firestore {
             isStaff() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
+              'airlineManageUrl', 'airlineTicketUrl',
               'ticketDeliveryStatus', 'ticketDeliveredAt', 'status', 'paymentStatus',
               'notes', 'updatedAt'
             ])
@@ -693,6 +701,14 @@ service cloud.firestore {
             !(existing().status in ['completed', 'cancelled']) &&
             incoming().status == 'cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          ) ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'pending' &&
+            existing().paymentStatus == 'unpaid' &&
+            incoming().status == existing().status &&
+            incoming().paymentStatus == existing().paymentStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'notes', 'updatedAt'])
           )
         );
       allow delete: if isValidId(bookingId) && isAdmin();

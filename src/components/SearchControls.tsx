@@ -136,7 +136,7 @@ export function FlightLocationCombobox({
   const isCompact = variant === 'compact';
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -380,7 +380,7 @@ export function HotelDestinationCombobox({
   const isHeader = variant === 'header';
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -546,7 +546,7 @@ export function AirlineCombobox({
   const results = useMemo(() => searchIataAirlines(query, 80), [query]);
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -774,7 +774,7 @@ export function TourDestinationCombobox({
   const isHeader = variant === 'header';
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -984,7 +984,7 @@ export function TourCategoryCombobox({
   );
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -1107,7 +1107,7 @@ export function VisaCountryCombobox({
   const isHeader = variant === 'header';
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -1275,7 +1275,7 @@ export function VisaTypeCombobox({
   const current = VISA_CATEGORY_OPTIONS.find((o) => o.label === value) ?? VISA_CATEGORY_OPTIONS[0];
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -1472,7 +1472,7 @@ export function TravelDatePicker({
     mode === 'range' && selectingStep === 'end' && hoverIso && hoverIso > startDate ? hoverIso : endDate;
 
   return (
-    <div ref={wrapperRef} className={`relative ${className}`}>
+    <div ref={wrapperRef} className={`relative ${open ? 'z-50' : ''} ${className}`}>
       {mode === 'single' ? (
         <button
           type="button"

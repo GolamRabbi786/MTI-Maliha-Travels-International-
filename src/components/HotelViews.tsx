@@ -4,14 +4,19 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  Clock,
   Info,
+  Mail,
   Map as MapIcon,
   MapPin,
   Minus,
+  Phone,
   Plus,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Star,
+  Tag,
   Users,
   X,
 } from 'lucide-react';
@@ -27,6 +32,7 @@ import type {
   Promotion,
   SavedTraveler,
 } from '../lib/types.ts';
+import { AnimatedSelectField } from './AnimatedFormControls.tsx';
 import {
   buildInitialPassengerList,
   PassengerManifestForm,
@@ -152,7 +158,7 @@ export function HotelResultsView({
               <button
                 type="button"
                 onClick={() => setGuestsPopoverOpen((o) => !o)}
-                className="w-full h-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 text-left transition-colors cursor-pointer"
+                className="mti-search-box-header w-full h-full rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 px-3 py-2 text-left transition-colors cursor-pointer"
               >
                 <span className="block text-[10px] font-bold uppercase tracking-wide text-blue-200 flex items-center gap-1">
                   <Users className="h-3 w-3" /> Rooms &amp; Guests
@@ -166,7 +172,7 @@ export function HotelResultsView({
               </button>
 
               {guestsPopoverOpen && (
-                <div className="absolute right-0 top-full mt-2 z-50 w-60 rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 text-slate-900 space-y-3">
+                <div className="mti-dropdown-enter absolute right-0 top-full mt-2 z-50 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 text-slate-900 space-y-3">
                   {[
                     ['Rooms', roomsInput, setRoomsInput, 1, 5],
                     ['Adults', adultsInput, setAdultsInput, 1, 9],
@@ -177,15 +183,15 @@ export function HotelResultsView({
                         <button
                           type="button"
                           onClick={() => (setter as (n: number) => void)(Math.max(min as number, (val as number) - 1))}
-                          className="h-7 w-7 rounded border border-slate-200 font-bold cursor-pointer"
+                          className="h-7 w-7 rounded-lg border border-slate-200 hover:border-[#00026E] font-bold cursor-pointer"
                         >
                           -
                         </button>
-                        <span className="w-5 text-center text-xs font-bold">{val as number}</span>
+                        <span className="w-5 text-center text-xs font-extrabold tabular-nums text-[#00026E]">{val as number}</span>
                         <button
                           type="button"
                           onClick={() => (setter as (n: number) => void)(Math.min(max as number, (val as number) + 1))}
-                          className="h-7 w-7 rounded border border-slate-200 font-bold cursor-pointer"
+                          className="h-7 w-7 rounded-lg border border-slate-200 hover:border-[#00026E] font-bold cursor-pointer"
                         >
                           +
                         </button>
@@ -195,7 +201,7 @@ export function HotelResultsView({
                   <button
                     type="button"
                     onClick={() => setGuestsPopoverOpen(false)}
-                    className="w-full rounded-lg bg-[#FCCD03] py-1.5 text-xs font-extrabold text-[#00026E] cursor-pointer"
+                    className="w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-2 text-xs font-extrabold text-[#00026E] cursor-pointer"
                   >
                     Done
                   </button>
@@ -370,15 +376,20 @@ export function HotelResultsView({
             </p>
             <div className="flex items-center gap-2 text-xs">
               <span className="text-slate-500 font-medium">Sort by:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-[#00026E]"
-              >
-                <option value="popularity">Popularity</option>
-                <option value="price_asc">Price: Low to High</option>
-                <option value="rating_desc">Guest Rating</option>
-              </select>
+              <div className="w-44">
+                <AnimatedSelectField
+                  ariaLabel="Sort hotels by"
+                  size="sm"
+                  align="right"
+                  value={sortBy}
+                  onChange={(val) => setSortBy(val as typeof sortBy)}
+                  options={[
+                    { value: 'popularity', label: 'Popularity' },
+                    { value: 'price_asc', label: 'Price: Low to High' },
+                    { value: 'rating_desc', label: 'Guest Rating' },
+                  ]}
+                />
+              </div>
             </div>
           </div>
 
@@ -856,6 +867,7 @@ export function HotelCheckoutView({
   );
   const [guestEmail, setGuestEmail] = useState(userProfile?.email || firebaseUser?.email || '');
   const [guestPhone, setGuestPhone] = useState(userProfile?.phone || '');
+  const [arrivalWindow, setArrivalWindow] = useState('14:00 - 18:00');
   const [specialRequests, setSpecialRequests] = useState('Non-smoking room, High floor if available');
   const [selectedPromoCode, setSelectedPromoCode] = useState('');
   const [couponInput, setCouponInput] = useState('');
@@ -967,6 +979,13 @@ export function HotelCheckoutView({
     }
     setError('');
     const roomSummary = selectedRooms.map((r) => `${r.qty}x ${r.room.name}`).join(', ');
+    const combinedNotes = [
+      arrivalWindow ? `Check-in Arrival: ${arrivalWindow}.` : '',
+      specialRequests.trim(),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 490);
     onProceedToPayment({
       bookingRef: generateBookingRef(),
       userId: firebaseUser?.uid || 'guest',
@@ -991,7 +1010,7 @@ export function HotelCheckoutView({
       promoCode: activePromo?.code || '',
       status: 'pending',
       paymentStatus: 'unpaid',
-      notes: specialRequests.trim(),
+      notes: combinedNotes,
     });
   };
 
@@ -1035,84 +1054,175 @@ export function HotelCheckoutView({
                 compact
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={guestEmail}
-                    onChange={(e) => setGuestEmail(e.target.value)}
-                    placeholder="Confirmation Email"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Confirmation Email *</label>
+                  <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                    <Mail className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="email"
+                      required
+                      value={guestEmail}
+                      onChange={(e) => setGuestEmail(e.target.value)}
+                      placeholder="Confirmation Email"
+                      className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Phone Number</label>
-                  <input
-                    type="text"
-                    value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
-                    placeholder="+880 1XXX-XXXXXX"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Phone Number</label>
+                  <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                    <Phone className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={guestPhone}
+                      onChange={(e) => setGuestPhone(e.target.value)}
+                      placeholder="+880 1XXX-XXXXXX"
+                      className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+                    <Clock className="h-3 w-3 text-[#00026E]" />
+                    <span>Estimated Arrival</span>
+                  </label>
+                  <AnimatedSelectField
+                    ariaLabel="Estimated hotel check-in arrival"
+                    value={arrivalWindow}
+                    onChange={setArrivalWindow}
+                    align="right"
+                    options={[
+                      { value: 'Before 12:00', label: 'Early (Before 12:00)', description: 'Subject to availability', badge: 'EARLY', icon: <Clock className="h-3.5 w-3.5" /> },
+                      { value: '14:00 - 18:00', label: 'Standard (14:00 - 18:00)', description: 'Regular check-in window', badge: 'STD', icon: <Clock className="h-3.5 w-3.5" /> },
+                      { value: '18:00 - 22:00', label: 'Evening (18:00 - 22:00)', description: 'Guaranteed room hold', badge: 'EVE', icon: <Clock className="h-3.5 w-3.5" /> },
+                      { value: 'After 22:00', label: 'Late Night (22:00+)', description: '24h front desk alert', badge: 'LATE', icon: <Clock className="h-3.5 w-3.5" /> },
+                    ]}
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Special Requests</label>
+              <div className="space-y-2">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  Stay Preferences &amp; Special Requests
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Non-smoking room',
+                    'High floor if available',
+                    'King size bed',
+                    'Early check-in',
+                    'Quiet room away from elevator',
+                    'Airport pickup',
+                  ].map((pref) => {
+                    const active = specialRequests.toLowerCase().includes(pref.toLowerCase());
+                    return (
+                      <button
+                        key={pref}
+                        type="button"
+                        data-selected={active ? 'true' : 'false'}
+                        onClick={() => {
+                          const parts = specialRequests
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const nextParts = active
+                            ? parts.filter((s) => s.toLowerCase() !== pref.toLowerCase())
+                            : [...parts, pref];
+                          setSpecialRequests(nextParts.join(', '));
+                        }}
+                        className={`mti-option-card inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                          active
+                            ? 'bg-[#00026E] text-white border-[#00026E]'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:text-[#00026E]'
+                        }`}
+                      >
+                        {active && <Check className="mti-check-pop h-3 w-3 text-[#FCCD03]" />}
+                        <span>{pref}</span>
+                      </button>
+                    );
+                  })}
+                </div>
                 <textarea
                   rows={2}
                   value={specialRequests}
                   onChange={(e) => setSpecialRequests(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  className="mti-field-box w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
-              <h3 className="text-sm font-extrabold text-[#00026E]">Apply Hotel Promo Code</h3>
+            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[#00026E] flex items-center gap-1.5">
+                  <Tag className="h-4 w-4 text-[#00026E]" /> Apply Hotel Promo Code
+                </h3>
+                {activePromo && (
+                  <span className="mti-check-pop rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                    {activePromo.code} Active
+                  </span>
+                )}
+              </div>
               <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={couponInput}
-                  onChange={(e) => setCouponInput(e.target.value)}
-                  placeholder="Enter promo or secret VIP code"
-                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs uppercase font-mono"
-                />
+                <div className="mti-field-box flex-1 relative rounded-xl border border-slate-200 bg-white">
+                  <Sparkles className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value)}
+                    placeholder="Enter promo or secret VIP code"
+                    className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs uppercase font-mono font-bold text-slate-900 focus:outline-none"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={handleApplyCoupon}
-                  className="rounded-lg bg-[#00026E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                  className="rounded-xl bg-[#00026E] hover:bg-[#0B177C] px-5 py-2 text-xs font-extrabold text-white cursor-pointer"
                 >
                   Apply
                 </button>
               </div>
               {couponMessage && (
-                <p className={`text-xs font-semibold ${activePromo ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <p className={`mti-panel-enter text-xs font-semibold ${activePromo ? 'text-emerald-700' : 'text-rose-600'}`}>
                   {couponMessage}
                 </p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {hotelPromos.map((p) => (
-                  <label key={p.id} className="rounded-lg border border-slate-200 p-3 flex items-center gap-2 cursor-pointer text-xs">
-                    <input
-                      type="radio"
-                      name="hotelPromo"
-                      checked={selectedPromoCode === p.code}
-                      onChange={() => {
-                        setSelectedPromoCode(p.code);
-                        setCouponInput(p.code);
-                        setCouponMessage('');
-                      }}
-                      className="accent-[#00026E]"
-                    />
-                    <div>
-                      <p className="font-bold text-[#00026E]">{p.title}</p>
-                      <p className="font-mono text-[11px] text-slate-500">{p.code}</p>
-                    </div>
-                  </label>
-                ))}
+                {hotelPromos.map((p) => {
+                  const active = selectedPromoCode === p.code;
+                  return (
+                    <label
+                      key={p.id}
+                      data-selected={active ? 'true' : 'false'}
+                      className={`mti-option-card rounded-xl border p-3.5 flex items-center gap-3 cursor-pointer text-xs ${
+                        active ? 'border-[#00026E] bg-blue-50/50' : 'border-slate-200 bg-white'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="hotelPromo"
+                        checked={active}
+                        onChange={() => {
+                          setSelectedPromoCode(p.code);
+                          setCouponInput(p.code);
+                          setCouponMessage(`Promo ${p.code} applied!`);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                          active ? 'bg-[#00026E] border-[#00026E] text-[#FCCD03]' : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {active && <Check className="mti-check-pop h-3 w-3" />}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-extrabold text-[#00026E]">{p.title}</p>
+                        <p className="font-mono text-[11px] font-bold text-slate-500">{p.code}</p>
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
             </div>
           </div>

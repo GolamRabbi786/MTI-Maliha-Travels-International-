@@ -53,6 +53,7 @@ import {
   parseItineraryMeta,
   toPdfSafeText,
 } from './eticketPdf.ts';
+import { resolveAirlineOfficialLinks } from './airlineLinks.ts';
 import type { Booking, FlightFareOption, FlightResult, TravelPackage, UserProfile } from './types.ts';
 
 test('calculateBookingPricing applies markup, flat service fee, tax, and promo discount accurately', () => {
@@ -1418,4 +1419,141 @@ test('route and segment flight distance resolver extracts live distance, compute
   assert.ok((vm.legs[1].distanceKm ?? 0) >= 360);
   assert.ok(vm.totalDistanceKm > 4200);
   assert.match(vm.totalDistanceText, /km \(\d[\d,]* mi\)/);
+});
+
+test('resolveAirlineOfficialLinks resolves carrier-specific PNR & e-ticket links and respects custom overrides', () => {
+  const bgLinks = resolveAirlineOfficialLinks({
+    title: 'Biman Bangladesh Airlines (BG-147)',
+    airlinePnr: 'BG77Q9',
+    ticketNumber: '997-2401199881',
+  });
+  assert.equal(bgLinks.airlineCode, 'BG');
+  assert.equal(bgLinks.airlineName, 'Biman Bangladesh Airlines');
+  assert.match(bgLinks.manageBookingUrl, /biman-airlines\.com/i);
+  assert.match(bgLinks.ticketReceiptUrl, /biman-airlines\.com/i);
+  assert.equal(bgLinks.isCustomManageUrl, false);
+  assert.equal(bgLinks.isCustomTicketUrl, false);
+
+  const customEk = resolveAirlineOfficialLinks({
+    title: 'Emirates (EK-585)',
+    airlineManageUrl: 'https://www.emirates.com/custom-pnr-check?ref=EK99AA',
+    airlineTicketUrl: 'https://www.emirates.com/custom-ticket-pdf?tkt=1761234567890',
+  });
+  assert.equal(customEk.airlineCode, 'EK');
+  assert.equal(customEk.isCustomManageUrl, true);
+  assert.equal(customEk.isCustomTicketUrl, true);
+  assert.equal(customEk.manageBookingUrl, 'https://www.emirates.com/custom-pnr-check?ref=EK99AA');
+  assert.equal(customEk.ticketReceiptUrl, 'https://www.emirates.com/custom-ticket-pdf?tkt=1761234567890');
+  assert.ok((DEFAULT_BUSINESS_SETTINGS.enabledCardNetworks ?? []).includes('other'));
+});
+
+test('payment ledger summary and brand helpers resolve channels, refs, and totals accurately', async () => {
+  const { resolvePaymentBrandKey, extractPaymentTransactionRef, computePaymentLedgerSummary } = await import('./businessLogic.ts');
+
+  assert.equal(resolvePaymentBrandKey('Card (Mastercard)'), 'mastercard');
+  assert.equal(resolvePaymentBrandKey('Card (American Express)'), 'amex');
+  assert.equal(resolvePaymentBrandKey('Card (DBBL Nexus)'), 'nexus');
+  assert.equal(resolvePaymentBrandKey('bKash'), 'bkash');
+  assert.equal(resolvePaymentBrandKey('Credit Card EMI (VISA · 12m)'), 'emi');
+  assert.equal(resolvePaymentBrandKey('Card (UnionPay)'), 'other');
+
+  assert.equal(
+    extractPaymentTransactionRef('bKash (Wallet 01711000000 · TrxID BK9922AA)'),
+    'TrxID BK9922AA',
+  );
+  assert.equal(
+    extractPaymentTransactionRef('Card (VISA): VISA ending 4242'),
+    'Card •••• 4242',
+  );
+  assert.equal(
+    extractPaymentTransactionRef('BRAC Bank Ref: UTR990011 (2026-12-08)'),
+    'Ref UTR990011',
+  );
+
+  const sample: Booking[] = [
+    {
+      id: 'p1',
+      bookingRef: 'INVWE10000001',
+      userId: 'u1',
+      customerName: 'Amina',
+      customerEmail: 'a@example.com',
+      bookingType: 'flight',
+      title: 'Emirates DAC-DXB',
+      destination: 'DXB',
+      checkInDate: '2026-12-20',
+      travelersCount: 1,
+      baseAmount: 450,
+      markupAmount: 20,
+      taxAmount: 25,
+      discountAmount: 15,
+      totalAmount: 480,
+      currency: 'USD',
+      provider: 'Emirates',
+      paymentMethod: 'Card (Mastercard)',
+      status: 'confirmed',
+      paymentStatus: 'paid',
+      createdAt: '2026-12-01',
+      updatedAt: '2026-12-01',
+    },
+    {
+      id: 'p2',
+      bookingRef: 'INVWE10000002',
+      userId: 'u1',
+      customerName: 'Amina',
+      customerEmail: 'a@example.com',
+      bookingType: 'hotel',
+      title: 'Cox Resort',
+      destination: "Cox's Bazar",
+      checkInDate: '2026-12-24',
+      travelersCount: 2,
+      baseAmount: 200,
+      markupAmount: 10,
+      taxAmount: 10,
+      discountAmount: 10,
+      totalAmount: 210,
+      currency: 'USD',
+      provider: 'Booking.com',
+      paymentMethod: 'bKash',
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      createdAt: '2026-12-02',
+      updatedAt: '2026-12-02',
+    },
+    {
+      id: 'p3',
+      bookingRef: 'INVWE10000003',
+      userId: 'u1',
+      customerName: 'Amina',
+      customerEmail: 'a@example.com',
+      bookingType: 'tour',
+      title: 'Sundarbans Tour',
+      destination: 'Khulna',
+      checkInDate: '2026-12-28',
+      travelersCount: 1,
+      baseAmount: 100,
+      markupAmount: 5,
+      taxAmount: 5,
+      discountAmount: 0,
+      totalAmount: 110,
+      currency: 'USD',
+      provider: 'MTI Tours',
+      paymentMethod: 'Nagad',
+      status: 'cancelled',
+      paymentStatus: 'refunded',
+      createdAt: '2026-12-03',
+      updatedAt: '2026-12-03',
+    },
+  ];
+
+  const ledger = computePaymentLedgerSummary(sample);
+  assert.equal(ledger.totalTransactions, 3);
+  assert.equal(ledger.paidRevenue, 480);
+  assert.equal(ledger.unpaidDue, 210);
+  assert.equal(ledger.refundedAmount, 110);
+  assert.equal(ledger.totalDiscountsSaved, 25);
+  assert.equal(ledger.paidCount, 1);
+  assert.equal(ledger.unpaidCount, 1);
+  assert.equal(ledger.refundedCount, 1);
+  assert.equal(ledger.channelBreakdown[0]?.channel, 'Cards');
+  assert.equal(ledger.channelBreakdown[0]?.amount, 480);
 });

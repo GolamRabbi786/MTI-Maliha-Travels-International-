@@ -10,6 +10,7 @@ import {
 } from '../lib/businessLogic.ts';
 import { createBookingDoc, fetchUserTravelers } from '../lib/firestoreService.ts';
 import { InlineSpinner } from './BrandEmblems.tsx';
+import { FieldDatePicker } from './AnimatedFormControls.tsx';
 import {
   buildInitialPassengerList,
   PassengerManifestForm,
@@ -318,7 +319,7 @@ export function BookingWizardModal({
         <form onSubmit={(e) => void handleConfirm(e)} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label htmlFor="bk-email" className="block text-xs font-medium text-slate-700 mb-1">
+              <label htmlFor="bk-email" className="block text-xs font-bold text-slate-700 mb-1.5">
                 Confirmation Email *
               </label>
               <input
@@ -328,11 +329,11 @@ export function BookingWizardModal({
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 placeholder="traveler@company.com"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="mti-field-box w-full min-h-[42px] px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-white"
               />
             </div>
             <div>
-              <label htmlFor="bk-phone" className="block text-xs font-medium text-slate-700 mb-1">
+              <label htmlFor="bk-phone" className="block text-xs font-bold text-slate-700 mb-1.5">
                 Contact Phone
               </label>
               <input
@@ -341,25 +342,25 @@ export function BookingWizardModal({
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="+880 1700 000000"
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                className="mti-field-box w-full min-h-[42px] px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-white"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="bk-date" className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Start Date
                 </label>
-                <input
-                  id="bk-date"
-                  type="date"
+                <FieldDatePicker
+                  variant="travel"
                   required
                   value={checkInDate}
-                  onChange={(e) => setCheckInDate(e.target.value)}
-                  className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg tabular-nums"
+                  onChange={setCheckInDate}
+                  ariaLabel="Start Date"
+                  align="right"
                 />
               </div>
               <div>
-                <label htmlFor="bk-travelers" className="block text-xs font-medium text-slate-700 mb-1">
+                <label htmlFor="bk-travelers" className="block text-xs font-bold text-slate-700 mb-1.5">
                   Travelers
                 </label>
                 <input
@@ -369,7 +370,7 @@ export function BookingWizardModal({
                   max={20}
                   value={travelersCount}
                   onChange={(e) => setTravelersCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
-                  className="w-full px-2.5 py-2 text-sm border border-slate-300 rounded-lg tabular-nums"
+                  className="mti-field-box w-full min-h-[42px] px-2.5 py-2 text-xs font-extrabold border border-slate-200 rounded-xl bg-white tabular-nums"
                 />
               </div>
             </div>

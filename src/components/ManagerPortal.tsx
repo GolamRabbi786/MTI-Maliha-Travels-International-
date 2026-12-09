@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileCheck2,
   FileText,
+  Globe2,
   Inbox,
   Map as MapIcon,
   Plane,
@@ -22,16 +24,22 @@ import {
   Ticket,
   X,
 } from 'lucide-react';
+import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
 import { MTILogo } from './TopNav.tsx';
 import { AirlineLogo } from './AirlineLogo.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
+import { PaymentLogo } from './PaymentLogos.tsx';
 import { AirlineCombobox, FlightLocationCombobox } from './SearchControls.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { resolveAirlineOfficialLinks } from '../lib/airlineLinks.ts';
 import {
   computeAdminMetrics,
+  computePaymentLedgerSummary,
+  extractPaymentTransactionRef,
   filterAndPaginate,
   formatUserFacingError,
   generateBookingRef,
+  resolvePaymentBrandKey,
   validateBookingInput,
   validateManualFlightInput,
   validatePackageInput,
@@ -116,6 +124,8 @@ export function ManagerPortal() {
   const [bkSearch, setBkSearch] = useState('');
   const [bkStatus, setBkStatus] = useState('all');
   const [bkDelivery, setBkDelivery] = useState('all');
+  const [bkPayStatus, setBkPayStatus] = useState('all');
+  const [bkPayChannel, setBkPayChannel] = useState('all');
   const [bkPage, setBkPage] = useState(1);
 
   const [fltSearch, setFltSearch] = useState('');
@@ -162,6 +172,8 @@ export function ManagerPortal() {
     ticketDeliveryStatus: 'delivered' as NonNullable<Booking['ticketDeliveryStatus']>,
     status: 'confirmed' as BookingStatus,
     paymentStatus: 'paid' as Booking['paymentStatus'],
+    airlineManageUrl: '',
+    airlineTicketUrl: '',
     notes: '',
   });
   const [ticketBooking, setTicketBooking] = useState<Booking | null>(null);
@@ -294,6 +306,11 @@ export function ManagerPortal() {
     [bookings, packages],
   );
 
+  const paymentSummary = useMemo(
+    () => computePaymentLedgerSummary(bookings),
+    [bookings],
+  );
+
   const pagedBookings = useMemo(
     () =>
       filterAndPaginate({
@@ -308,14 +325,32 @@ export function ManagerPortal() {
           b.reservationPnr ?? '',
           b.airlinePnr ?? '',
           b.ticketNumber ?? '',
+          b.paymentMethod ?? '',
+          extractPaymentTransactionRef(b.notes),
         ],
-        filterFn: (b) =>
-          (bkStatus === 'all' || b.status === bkStatus) &&
-          (bkDelivery === 'all' || (b.ticketDeliveryStatus ?? 'pending') === bkDelivery),
+        filterFn: (b) => {
+          const baseMatch =
+            (bkStatus === 'all' || b.status === bkStatus) &&
+            (bkDelivery === 'all' || (b.ticketDeliveryStatus ?? 'pending') === bkDelivery) &&
+            (bkPayStatus === 'all' || b.paymentStatus === bkPayStatus);
+          if (!baseMatch) return false;
+          if (bkPayChannel === 'all') return true;
+          const brand = resolvePaymentBrandKey(b.paymentMethod);
+          if (bkPayChannel === 'card') {
+            return ['visa', 'mastercard', 'amex', 'nexus', 'other', 'card'].includes(brand);
+          }
+          if (bkPayChannel === 'bank') {
+            return ['npsb', 'netbanking', 'brac', 'ebl'].includes(brand);
+          }
+          if (bkPayChannel === 'other_mfs') {
+            return ['rocket', 'upay', 'tap'].includes(brand);
+          }
+          return brand === bkPayChannel;
+        },
         page: bkPage,
         pageSize: 8,
       }),
-    [bookings, bkSearch, bkStatus, bkDelivery, bkPage],
+    [bookings, bkSearch, bkStatus, bkDelivery, bkPayStatus, bkPayChannel, bkPage],
   );
 
   const pagedFlights = useMemo(
@@ -416,6 +451,8 @@ export function ManagerPortal() {
           : 'delivered',
       status: b.status === 'pending' ? 'confirmed' : b.status,
       paymentStatus: b.paymentStatus,
+      airlineManageUrl: b.airlineManageUrl || '',
+      airlineTicketUrl: b.airlineTicketUrl || '',
       notes: b.notes || '',
     });
   };
@@ -444,6 +481,8 @@ export function ManagerPortal() {
         externalRef: combinedRef,
         status: deliveryForm.status,
         paymentStatus: deliveryForm.paymentStatus,
+        airlineManageUrl: deliveryForm.airlineManageUrl.trim(),
+        airlineTicketUrl: deliveryForm.airlineTicketUrl.trim(),
         notes: deliveryForm.notes,
       });
       setDeliveringBooking(null);
@@ -493,6 +532,10 @@ export function ManagerPortal() {
           deliverySts === 'delivered' || deliverySts === 'issued'
             ? editingBooking.ticketDeliveredAt || new Date().toISOString()
             : editingBooking.ticketDeliveredAt ?? '',
+        airlineManageUrl: (editingBooking.airlineManageUrl ?? '').trim(),
+        airlineTicketUrl: (editingBooking.airlineTicketUrl ?? '').trim(),
+        paymentMethod: (editingBooking.paymentMethod ?? '').trim(),
+        promoCode: (editingBooking.promoCode ?? '').trim().toUpperCase(),
         status: editingBooking.status,
         paymentStatus: editingBooking.paymentStatus,
         notes: editingBooking.notes ?? '',
@@ -792,35 +835,92 @@ export function ManagerPortal() {
         )}
 
         {tab === 'overview' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-xl bg-white border border-slate-200 p-4">
-              <p className="text-[11px] font-bold uppercase text-slate-400">Paid Revenue</p>
-              <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">
-                {formatPrice(metrics.paidRevenue, 'USD')}
-              </p>
+          <div className="mti-panel-enter space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="mti-feature-card mti-stagger-1 rounded-xl bg-white border border-slate-200 p-4">
+                <p className="text-[11px] font-bold uppercase text-slate-400">Paid Revenue</p>
+                <p className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                  {formatPrice(paymentSummary.paidRevenue, 'USD')}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {paymentSummary.paidCount} settled · {paymentSummary.unpaidCount} due ({formatPrice(paymentSummary.unpaidDue, 'USD')})
+                </p>
+              </div>
+              <div className="mti-feature-card mti-stagger-2 rounded-xl bg-white border border-slate-200 p-4">
+                <p className="text-[11px] font-bold uppercase text-slate-400">Pending PNR Tickets</p>
+                <p className="text-2xl font-extrabold text-amber-600 mt-1 tabular-nums">{pendingTicketCount}</p>
+                <p className="text-[11px] text-slate-400 mt-1">Awaiting PNR issuance &amp; PDF delivery</p>
+              </div>
+              <div className="mti-feature-card mti-stagger-3 rounded-xl bg-white border border-slate-200 p-4">
+                <p className="text-[11px] font-bold uppercase text-slate-400">Active Flight Routes</p>
+                <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">
+                  {manualFlights.filter((f) => f.active).length}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">{IATA_AIRLINES.length} Airlines · {airportCount.toLocaleString()} Airports</p>
+              </div>
+              <div className="mti-feature-card mti-stagger-4 rounded-xl bg-white border border-slate-200 p-4">
+                <p className="text-[11px] font-bold uppercase text-slate-400">Active Tours &amp; Visas</p>
+                <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">
+                  {packages.filter((p) => p.active).length} / {visaList.filter((v) => v.active).length}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1">Promo discounts: {formatPrice(paymentSummary.totalDiscountsSaved, 'USD')}</p>
+              </div>
             </div>
-            <div className="rounded-xl bg-white border border-slate-200 p-4">
-              <p className="text-[11px] font-bold uppercase text-slate-400">Pending PNR Tickets</p>
-              <p className="text-2xl font-extrabold text-amber-600 mt-1 tabular-nums">{pendingTicketCount}</p>
-            </div>
-            <div className="rounded-xl bg-white border border-slate-200 p-4">
-              <p className="text-[11px] font-bold uppercase text-slate-400">Active Flight Routes</p>
-              <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">
-                {manualFlights.filter((f) => f.active).length}
-              </p>
-              <p className="text-[11px] text-slate-400 mt-1">{IATA_AIRLINES.length} Airlines · {airportCount.toLocaleString()} Airports</p>
-            </div>
-            <div className="rounded-xl bg-white border border-slate-200 p-4">
-              <p className="text-[11px] font-bold uppercase text-slate-400">Active Tours &amp; Visas</p>
-              <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">
-                {packages.filter((p) => p.active).length} / {visaList.filter((v) => v.active).length}
-              </p>
+
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#00026E]">Operations Payment &amp; Settlement Snapshot</h2>
+                  <p className="text-xs text-slate-500">Live payment channel breakdown across customer orders.</p>
+                </div>
+                {paymentSummary.unpaidCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBkPayStatus('unpaid');
+                      setBkPage(1);
+                      setTab('bookings');
+                    }}
+                    className="rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+                  >
+                    Review {paymentSummary.unpaidCount} Unpaid Booking{paymentSummary.unpaidCount === 1 ? '' : 's'}
+                  </button>
+                )}
+              </div>
+              {paymentSummary.channelBreakdown.length === 0 ? (
+                <p className="text-xs text-slate-500">No payment channel records yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {paymentSummary.channelBreakdown.map((ch) => {
+                    const sharePct = paymentSummary.paidRevenue > 0
+                      ? Math.min(100, Math.max(8, Math.round((ch.amount / paymentSummary.paidRevenue) * 100)))
+                      : 12;
+                    return (
+                      <div key={ch.channel} className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <PaymentLogo id={ch.brandKey} size="sm" />
+                            <div className="min-w-0">
+                              <strong className="text-xs font-extrabold text-[#00026E] block truncate">{ch.channel}</strong>
+                              <span className="text-[10px] text-slate-500">{ch.count} order{ch.count === 1 ? '' : 's'}</span>
+                            </div>
+                          </div>
+                          <span className="text-xs font-extrabold text-[#00026E] tabular-nums">{formatPrice(ch.amount, 'USD')}</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                          <div className="mti-step-fill h-full rounded-full bg-[#00026E]" style={{ width: `${sharePct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
 
         {tab === 'bookings' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
                 <div className="relative">
@@ -832,7 +932,7 @@ export function ManagerPortal() {
                       setBkSearch(e.target.value);
                       setBkPage(1);
                     }}
-                    placeholder="Search ref, traveler, PNR, ticket #..."
+                    placeholder="Search ref, traveler, PNR, TrxID..."
                     className="mti-search-box rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs w-60"
                   />
                 </div>
@@ -849,6 +949,21 @@ export function ManagerPortal() {
                   <option value="pending">Pending Issuance</option>
                   <option value="issued">PNR Issued</option>
                   <option value="delivered">Delivered</option>
+                </select>
+                <select value={bkPayStatus} onChange={(e) => { setBkPayStatus(e.target.value); setBkPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
+                  <option value="all">All Payments</option>
+                  <option value="paid">Paid</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="refunded">Refunded</option>
+                </select>
+                <select value={bkPayChannel} onChange={(e) => { setBkPayChannel(e.target.value); setBkPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
+                  <option value="all">All Gateways</option>
+                  <option value="card">Cards</option>
+                  <option value="bkash">bKash</option>
+                  <option value="nagad">Nagad</option>
+                  <option value="other_mfs">Other MFS</option>
+                  <option value="bank">Bank / NPSB</option>
+                  <option value="emi">0% EMI</option>
                 </select>
               </div>
               <button
@@ -956,6 +1071,11 @@ export function ManagerPortal() {
                           }`}>
                             {deliveryState}
                           </span>
+                          {(b.airlineManageUrl || b.airlineTicketUrl) && (
+                            <span className="inline-block ml-1 mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-extrabold uppercase">
+                              Carrier Linked
+                            </span>
+                          )}
                         </td>
                         <td className="p-2.5 align-top">
                           <p className="font-bold">{b.customerName}</p>
@@ -968,14 +1088,56 @@ export function ManagerPortal() {
                           </p>
                         </td>
                         <td className="p-2.5 font-extrabold tabular-nums align-top">{formatPrice(b.totalAmount, b.currency)}</td>
-                        <td className="p-2.5 align-top">
+                        <td className="p-2.5 align-top space-y-1">
                           <p className="font-bold uppercase text-[11px]">{b.status}</p>
-                          <p className="text-[10px] uppercase text-slate-500">{b.paymentStatus}</p>
+                          <span
+                            className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              b.paymentStatus === 'paid'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : b.paymentStatus === 'refunded'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {b.paymentStatus}
+                          </span>
+                          <div className="pt-0.5">
+                            <PaymentLogo id={resolvePaymentBrandKey(b.paymentMethod)} size="sm" />
+                          </div>
+                          {b.paymentMethod && (
+                            <p className="text-[10px] font-semibold text-slate-600 max-w-[140px] truncate" title={b.paymentMethod}>
+                              {b.paymentMethod}
+                            </p>
+                          )}
+                          {extractPaymentTransactionRef(b.notes) && (
+                            <p className="text-[10px] font-mono font-bold text-emerald-700">
+                              {extractPaymentTransactionRef(b.notes)}
+                            </p>
+                          )}
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap align-top space-x-1.5">
                           <button type="button" onClick={() => openDeliveryModal(b)} className="rounded bg-[#00026E] text-white px-2 py-1 font-bold cursor-pointer inline-flex items-center gap-1">
                             <Send className="h-3 w-3" /> PNR
                           </button>
+                          {b.paymentStatus === 'unpaid' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void updateBookingAdmin(b.id, {
+                                  paymentStatus: 'paid',
+                                  status: b.status === 'pending' ? 'confirmed' : b.status,
+                                })
+                                  .then(() => {
+                                    setNotice(`Marked ${b.bookingRef} as Paid.`);
+                                    return loadAll();
+                                  })
+                                  .catch((err) => setError(formatUserFacingError(err, 'Failed to mark paid.')))
+                              }
+                              className="rounded bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 text-[10px] font-bold cursor-pointer"
+                            >
+                              Mark Paid
+                            </button>
+                          )}
                           <button type="button" onClick={() => setEditingBooking({ ...b })} className="text-blue-700 font-bold hover:underline cursor-pointer inline-flex items-center gap-0.5">
                             <Edit3 className="h-3 w-3" /> Edit
                           </button>
@@ -1575,15 +1737,27 @@ export function ManagerPortal() {
         {/* MODALS */}
         {deliveringBooking && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
-            <form onSubmit={handleDeliverTicket} className="mti-modal-enter w-full max-w-xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl">
+            <form onSubmit={handleDeliverTicket} className="mti-modal-enter w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-base font-extrabold text-[#00026E]">Deliver Ticket &amp; PNR · {deliveringBooking.bookingRef}</h3>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Manager Operations · Ticket Issuance</span>
+                  <h3 className="text-base font-extrabold text-[#00026E]">Deliver Ticket &amp; PNR · {deliveringBooking.bookingRef}</h3>
+                </div>
                 <button type="button" onClick={() => setDeliveringBooking(null)} className="text-slate-400 cursor-pointer"><X className="h-5 w-5" /></button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <input required placeholder="Reservation PNR" value={deliveryForm.reservationPnr} onChange={(e) => setDeliveryForm({ ...deliveryForm, reservationPnr: e.target.value.toUpperCase() })} className="rounded border border-slate-200 px-3 py-2 font-mono font-bold uppercase" />
-                <input required placeholder="Airline PNR" value={deliveryForm.airlinePnr} onChange={(e) => setDeliveryForm({ ...deliveryForm, airlinePnr: e.target.value.toUpperCase() })} className="rounded border border-slate-200 px-3 py-2 font-mono font-bold uppercase" />
-                <input required placeholder="E-Ticket Number" value={deliveryForm.ticketNumber} onChange={(e) => setDeliveryForm({ ...deliveryForm, ticketNumber: e.target.value })} className="rounded border border-slate-200 px-3 py-2 font-mono font-bold text-emerald-700" />
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Reservation PNR</label>
+                  <input required placeholder="e.g. Q7K9LM" value={deliveryForm.reservationPnr} onChange={(e) => setDeliveryForm({ ...deliveryForm, reservationPnr: e.target.value.toUpperCase() })} className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold uppercase" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Airline PNR</label>
+                  <input required placeholder="e.g. EK4B8P" value={deliveryForm.airlinePnr} onChange={(e) => setDeliveryForm({ ...deliveryForm, airlinePnr: e.target.value.toUpperCase() })} className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold uppercase" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">E-Ticket Number</label>
+                  <input required placeholder="e.g. 176-2489103452" value={deliveryForm.ticketNumber} onChange={(e) => setDeliveryForm({ ...deliveryForm, ticketNumber: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold text-emerald-700" />
+                </div>
                 <select value={deliveryForm.ticketDeliveryStatus} onChange={(e) => setDeliveryForm({ ...deliveryForm, ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']> })} className="rounded border border-slate-200 px-3 py-2 font-bold">
                   <option value="pending">pending</option><option value="issued">issued</option><option value="delivered">delivered</option>
                 </select>
@@ -1593,6 +1767,72 @@ export function ManagerPortal() {
                 <select value={deliveryForm.paymentStatus} onChange={(e) => setDeliveryForm({ ...deliveryForm, paymentStatus: e.target.value as Booking['paymentStatus'] })} className="rounded border border-slate-200 px-3 py-2 font-bold">
                   <option value="unpaid">unpaid</option><option value="paid">paid</option><option value="refunded">refunded</option>
                 </select>
+              </div>
+              <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00026E]">
+                    <Globe2 className="h-3.5 w-3.5 text-blue-700" /> Official Airline PNR Check &amp; E-Ticket PDF Links
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const resolved = resolveAirlineOfficialLinks({
+                        ...deliveringBooking,
+                        reservationPnr: deliveryForm.reservationPnr || deliveringBooking.reservationPnr,
+                        airlinePnr: deliveryForm.airlinePnr || deliveringBooking.airlinePnr,
+                        ticketNumber: deliveryForm.ticketNumber || deliveringBooking.ticketNumber,
+                      });
+                      setDeliveryForm((prev) => ({
+                        ...prev,
+                        airlineManageUrl: resolved.manageBookingUrl,
+                        airlineTicketUrl: resolved.ticketReceiptUrl,
+                      }));
+                    }}
+                    className="rounded-lg bg-[#00026E] text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+                  >
+                    Auto-Fill Official Carrier Links
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-semibold text-slate-600">Official PNR Check URL</label>
+                      {deliveryForm.airlineManageUrl && (
+                        <a href={deliveryForm.airlineManageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline">
+                          Test <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      value={deliveryForm.airlineManageUrl}
+                      onChange={(e) => setDeliveryForm({ ...deliveryForm, airlineManageUrl: e.target.value })}
+                      placeholder="https://airline.com/manage-booking"
+                      className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-semibold text-slate-600">Airline E-Ticket / PDF URL</label>
+                      {deliveryForm.airlineTicketUrl && (
+                        <a href={deliveryForm.airlineTicketUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline">
+                          Test <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      value={deliveryForm.airlineTicketUrl}
+                      onChange={(e) => setDeliveryForm({ ...deliveryForm, airlineTicketUrl: e.target.value })}
+                      placeholder="https://airline.com/e-ticket-receipt"
+                      className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Check-in / Delivery Remarks</label>
+                <textarea rows={2} value={deliveryForm.notes} onChange={(e) => setDeliveryForm({ ...deliveryForm, notes: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2" />
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setDeliveringBooking(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Cancel</button>
@@ -1604,18 +1844,97 @@ export function ManagerPortal() {
 
         {editingBooking && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
-            <form onSubmit={handleSaveBookingEdit} className="mti-modal-enter w-full max-w-xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl">
+            <form onSubmit={handleSaveBookingEdit} className="mti-modal-enter w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 className="text-base font-extrabold text-[#00026E]">Edit Booking · {editingBooking.bookingRef}</h3>
                 <button type="button" onClick={() => setEditingBooking(null)} className="text-slate-400 cursor-pointer"><X className="h-5 w-5" /></button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input required value={editingBooking.customerName} onChange={(e) => setEditingBooking({ ...editingBooking, customerName: e.target.value })} className="rounded border border-slate-200 px-3 py-2" />
-                <input required value={editingBooking.title} onChange={(e) => setEditingBooking({ ...editingBooking, title: e.target.value })} className="rounded border border-slate-200 px-3 py-2" />
-                <input type="number" step="0.01" value={editingBooking.totalAmount} onChange={(e) => setEditingBooking({ ...editingBooking, totalAmount: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 font-bold" />
-                <select value={editingBooking.status} onChange={(e) => setEditingBooking({ ...editingBooking, status: e.target.value as BookingStatus })} className="rounded border border-slate-200 px-3 py-2 font-bold">
-                  <option value="pending">pending</option><option value="confirmed">confirmed</option><option value="checked_in">checked_in</option><option value="completed">completed</option><option value="cancelled">cancelled</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Traveler Name</label>
+                  <input required value={editingBooking.customerName} onChange={(e) => setEditingBooking({ ...editingBooking, customerName: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-600 mb-1">Itinerary Title</label>
+                  <input required value={editingBooking.title} onChange={(e) => setEditingBooking({ ...editingBooking, title: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Reservation PNR</label>
+                  <input value={editingBooking.reservationPnr || ''} onChange={(e) => setEditingBooking({ ...editingBooking, reservationPnr: e.target.value.toUpperCase() })} placeholder="Q7K9LM" className="w-full rounded border border-slate-200 px-3 py-2 font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Airline PNR</label>
+                  <input value={editingBooking.airlinePnr || ''} onChange={(e) => setEditingBooking({ ...editingBooking, airlinePnr: e.target.value.toUpperCase() })} placeholder="EK4B8P" className="w-full rounded border border-slate-200 px-3 py-2 font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">E-Ticket #</label>
+                  <input value={editingBooking.ticketNumber || ''} onChange={(e) => setEditingBooking({ ...editingBooking, ticketNumber: e.target.value })} placeholder="176-2489103452" className="w-full rounded border border-slate-200 px-3 py-2 font-mono" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Total Amount (USD)</label>
+                  <input type="number" step="0.01" value={editingBooking.totalAmount} onChange={(e) => setEditingBooking({ ...editingBooking, totalAmount: Number(e.target.value) })} className="w-full rounded border border-slate-200 px-3 py-2 font-bold" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
+                  <select value={editingBooking.status} onChange={(e) => setEditingBooking({ ...editingBooking, status: e.target.value as BookingStatus })} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
+                    <option value="pending">pending</option><option value="confirmed">confirmed</option><option value="checked_in">checked_in</option><option value="completed">completed</option><option value="cancelled">cancelled</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
+                  <select value={editingBooking.paymentStatus} onChange={(e) => setEditingBooking({ ...editingBooking, paymentStatus: e.target.value as Booking['paymentStatus'] })} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
+                    <option value="unpaid">unpaid</option><option value="paid">paid</option><option value="refunded">refunded</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Payment Method</label>
+                  <input value={editingBooking.paymentMethod || ''} onChange={(e) => setEditingBooking({ ...editingBooking, paymentMethod: e.target.value })} placeholder="e.g. bKash, Cards (Visa)" className="w-full rounded border border-slate-200 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Discount (USD)</label>
+                  <input type="number" step="0.01" min={0} value={editingBooking.discountAmount ?? 0} onChange={(e) => setEditingBooking({ ...editingBooking, discountAmount: Number(e.target.value) })} className="w-full rounded border border-slate-200 px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Promo Code</label>
+                  <input value={editingBooking.promoCode || ''} onChange={(e) => setEditingBooking({ ...editingBooking, promoCode: e.target.value.toUpperCase() })} placeholder="MTI10" className="w-full rounded border border-slate-200 px-3 py-2 font-mono uppercase" />
+                </div>
+                <div className="sm:col-span-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-[#00026E] inline-flex items-center gap-1.5">
+                      <Globe2 className="h-3.5 w-3.5 text-blue-700" /> Official Airline Links
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const resolved = resolveAirlineOfficialLinks(editingBooking);
+                        setEditingBooking({
+                          ...editingBooking,
+                          airlineManageUrl: resolved.manageBookingUrl,
+                          airlineTicketUrl: resolved.ticketReceiptUrl,
+                        });
+                      }}
+                      className="rounded-lg bg-[#00026E] text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+                    >
+                      Auto-Fill Official Carrier Links
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="url"
+                      value={editingBooking.airlineManageUrl || ''}
+                      onChange={(e) => setEditingBooking({ ...editingBooking, airlineManageUrl: e.target.value })}
+                      placeholder="Official PNR Check URL"
+                      className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                    <input
+                      type="url"
+                      value={editingBooking.airlineTicketUrl || ''}
+                      onChange={(e) => setEditingBooking({ ...editingBooking, airlineTicketUrl: e.target.value })}
+                      placeholder="Airline E-Ticket / PDF URL"
+                      className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setEditingBooking(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Cancel</button>
@@ -1627,7 +1946,7 @@ export function ManagerPortal() {
 
         {ticketBooking && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
-            <div className="mti-modal-enter w-full max-w-xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl">
+            <div className="mti-modal-enter w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8">
               <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                 <MTILogo brandShortName={settings.brandShortName || 'MTI'} />
                 <span className="font-mono font-extrabold text-[#00026E]">{ticketBooking.bookingRef}</span>
@@ -1637,6 +1956,7 @@ export function ManagerPortal() {
                 <div><span className="text-[10px] text-slate-400 block">Airline PNR</span><strong className="font-mono text-blue-700">{ticketBooking.airlinePnr || 'Pending'}</strong></div>
                 <div><span className="text-[10px] text-slate-400 block">E-Ticket #</span><strong className="font-mono text-emerald-700">{ticketBooking.ticketNumber || 'Pending'}</strong></div>
               </div>
+              <AirlineVerificationPanel booking={ticketBooking} forceShowUnmasked compact />
               <div className="flex flex-wrap justify-end gap-2">
                 <button type="button" onClick={() => setTicketBooking(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Close</button>
                 <button type="button" onClick={() => void handleDownloadPdf(ticketBooking, false)} className="inline-flex items-center gap-1 rounded-lg border border-[#00026E] px-3.5 py-2 font-bold text-[#00026E] cursor-pointer"><FileText className="h-3.5 w-3.5" /> PDF (Without Price)</button>

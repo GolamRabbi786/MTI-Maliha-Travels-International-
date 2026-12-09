@@ -61,7 +61,12 @@ export function Footer({ onNavigate, onOpenChat }: FooterProps) {
               )}
               <li>
                 <button type="button" onClick={() => onNavigate('bookings')} className="hover:text-[#FCCD03] cursor-pointer">
-                  Manage Bookings
+                  My Trips &amp; Bookings
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => onNavigate('payments')} className="hover:text-[#FCCD03] cursor-pointer">
+                  Payment History &amp; Receipts
                 </button>
               </li>
             </ul>

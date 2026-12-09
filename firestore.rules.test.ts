@@ -49,8 +49,14 @@ test('firestore.rules blocks immutable audit log tampering, non-owner profile es
   assert.ok(rulesContent.includes("'abubokkor3.1416@gmail.com'"));
   assert.ok(rulesContent.includes("'mdharunorroshid2000786@gmail.com'"));
   assert.ok(rulesContent.includes("'golamrabbiofficial786@gmail.com'"));
+  assert.ok(rulesContent.includes("'husanayarabegum@gmail.com'"));
   assert.ok(rulesContent.includes('request.auth.token.email.lower()'));
   assert.ok(rulesContent.includes("'itineraryMeta'"));
   assert.ok(rulesContent.includes('isValidBookingPassenger('));
   assert.ok(rulesContent.includes("'passengers'"));
+  assert.ok(rulesContent.includes("incoming().diff(existing()).affectedKeys().hasOnly(['paymentMethod', 'notes', 'updatedAt'])"));
+  assert.ok(rulesContent.includes('incoming().paymentStatus == existing().paymentStatus'));
+  assert.ok(rulesContent.includes("'airlineManageUrl'"));
+  assert.ok(rulesContent.includes("'airlineTicketUrl'"));
+  assert.ok(rulesContent.includes("'enabledCardNetworks'"));
 });

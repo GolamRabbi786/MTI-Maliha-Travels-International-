@@ -12,6 +12,7 @@ import {
   Menu,
   MessageSquare,
   Plane,
+  Receipt,
   ShieldCheck,
   Star,
   User as UserIcon,
@@ -32,6 +33,7 @@ export type AppRoute =
   | 'visa'
   | 'giftcard'
   | 'payment'
+  | 'payments'
   | 'profile'
   | 'bookings'
   | 'saved'
@@ -409,7 +411,16 @@ export function TopNav({
                       onClick={() => { setDrawerOpen(false); onNavigate('bookings'); }}
                       className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
                     >
-                      <Briefcase className="h-4 w-4 text-slate-500" /> Bookings
+                      <Briefcase className="h-4 w-4 text-slate-500" /> My Trips &amp; Bookings
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => { setDrawerOpen(false); onNavigate('payments'); }}
+                      className="flex items-center gap-2.5 hover:text-blue-700 cursor-pointer"
+                    >
+                      <Receipt className="h-4 w-4 text-slate-500" /> Payment History
                     </button>
                   </li>
                   <li>

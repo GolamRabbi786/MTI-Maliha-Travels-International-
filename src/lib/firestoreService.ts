@@ -355,6 +355,9 @@ export async function fetchGlobalSettings(): Promise<BusinessSettings> {
       enabledPaymentMethods: Array.isArray(d.enabledPaymentMethods)
         ? d.enabledPaymentMethods.map((item) => String(item)).slice(0, 20)
         : DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods,
+      enabledCardNetworks: Array.isArray(d.enabledCardNetworks)
+        ? d.enabledCardNetworks.map((item) => String(item)).slice(0, 12)
+        : DEFAULT_BUSINESS_SETTINGS.enabledCardNetworks,
       paymentGatewayNote: d.paymentGatewayNote
         ? String(d.paymentGatewayNote)
         : DEFAULT_BUSINESS_SETTINGS.paymentGatewayNote,
@@ -465,6 +468,9 @@ export async function saveGlobalSettings(settings: BusinessSettings): Promise<vo
     enabledPaymentMethods: Array.isArray(settings.enabledPaymentMethods)
       ? settings.enabledPaymentMethods.map((item) => clampStr(item, 32)).filter(Boolean).slice(0, 20)
       : DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods,
+    enabledCardNetworks: Array.isArray(settings.enabledCardNetworks)
+      ? settings.enabledCardNetworks.map((item) => clampStr(item, 32)).filter(Boolean).slice(0, 12)
+      : DEFAULT_BUSINESS_SETTINGS.enabledCardNetworks,
     paymentGatewayNote: clampStr(settings.paymentGatewayNote ?? DEFAULT_BUSINESS_SETTINGS.paymentGatewayNote, 400),
     defaultCurrency: clampStr(settings.defaultCurrency, 8) || 'BDT',
     exchangeRateBdt: Number.isFinite(Number(settings.exchangeRateBdt))
@@ -1209,6 +1215,8 @@ function mapBookingDoc(id: string, d: Record<string, unknown>): Booking {
     reservationPnr,
     airlinePnr,
     ticketNumber,
+    airlineManageUrl: d.airlineManageUrl ? String(d.airlineManageUrl) : '',
+    airlineTicketUrl: d.airlineTicketUrl ? String(d.airlineTicketUrl) : '',
     ticketDeliveryStatus,
     ticketDeliveredAt,
     promoCode: d.promoCode ? String(d.promoCode) : '',
@@ -1230,28 +1238,41 @@ export async function createBookingDoc(
   const path = `bookings/${id}`;
   try {
     const cleanPassengers = sanitizeBookingPassengers(input.passengers);
+    const rawRef = clampStr(input.bookingRef, 32);
+    const bookingRef = rawRef.length >= 4 ? rawRef : `INVWE${Date.now().toString().slice(-8)}`;
+    const rawTitle = clampStr(input.title, 180);
+    const title = rawTitle.length >= 2 ? rawTitle : 'Travel Booking';
+    const rawProvider = clampStr(input.provider, 60);
+    const provider = rawProvider.length >= 2 ? rawProvider : 'MTI Desk';
+    const rawCurrency = clampStr(input.currency, 8).toUpperCase();
+    const currency = rawCurrency.length >= 3 ? rawCurrency : 'USD';
+    const rawCheckIn = clampStr(input.checkInDate, 32);
+    const checkInDate = rawCheckIn.length >= 4 ? rawCheckIn : new Date().toISOString().slice(0, 10);
+    const rawEmail = clampStr(input.customerEmail, 200);
+    const customerEmail = rawEmail.length >= 3 ? rawEmail : 'traveler@malihatravels.com';
+
     const payload: Record<string, unknown> = {
       id,
-      bookingRef: clampStr(input.bookingRef, 32) || `INVWE${Date.now().toString().slice(-8)}`,
-      userId: clampStr(input.userId, 128),
+      bookingRef,
+      userId: clampStr(input.userId, 128) || auth.currentUser?.uid || 'guest',
       customerName: clampStr(input.customerName, 100) || 'Traveler',
-      customerEmail: clampStr(input.customerEmail, 200) || 'traveler@malihatravels.com',
+      customerEmail,
       customerPhone: clampStr(input.customerPhone, 32),
       bookingType: input.bookingType,
-      title: clampStr(input.title, 180) || 'Travel Booking',
+      title,
       subtitle: clampStr(input.subtitle, 220),
       origin: clampStr(input.origin, 80),
       destination: clampStr(input.destination, 120) || 'Global',
-      checkInDate: clampStr(input.checkInDate, 32) || new Date().toISOString().slice(0, 10),
+      checkInDate,
       checkOutDate: clampStr(input.checkOutDate, 32),
       travelersCount: Math.max(1, Math.min(20, Math.round(input.travelersCount || 1))),
-      baseAmount: Number.isFinite(Number(input.baseAmount)) ? Math.max(0, Number(input.baseAmount)) : 0,
-      markupAmount: Number.isFinite(Number(input.markupAmount)) ? Math.max(0, Number(input.markupAmount)) : 0,
-      taxAmount: Number.isFinite(Number(input.taxAmount)) ? Math.max(0, Number(input.taxAmount)) : 0,
-      discountAmount: Number.isFinite(Number(input.discountAmount)) ? Math.max(0, Number(input.discountAmount)) : 0,
-      totalAmount: Number.isFinite(Number(input.totalAmount)) ? Math.max(0, Number(input.totalAmount)) : 0,
-      currency: clampStr(input.currency, 8) || 'USD',
-      provider: clampStr(input.provider, 60) || 'MTI Desk',
+      baseAmount: Number.isFinite(Number(input.baseAmount)) ? Math.min(100000000, Math.max(0, Number(input.baseAmount))) : 0,
+      markupAmount: Number.isFinite(Number(input.markupAmount)) ? Math.min(50000000, Math.max(0, Number(input.markupAmount))) : 0,
+      taxAmount: Number.isFinite(Number(input.taxAmount)) ? Math.min(50000000, Math.max(0, Number(input.taxAmount))) : 0,
+      discountAmount: Number.isFinite(Number(input.discountAmount)) ? Math.min(50000000, Math.max(0, Number(input.discountAmount))) : 0,
+      totalAmount: Number.isFinite(Number(input.totalAmount)) ? Math.min(200000000, Math.max(0, Number(input.totalAmount))) : 0,
+      currency,
+      provider,
       externalRef: clampStr(input.externalRef, 120),
       promoCode: clampStr(input.promoCode, 40),
       paymentMethod: clampStr(input.paymentMethod, 60),
@@ -1267,6 +1288,8 @@ export async function createBookingDoc(
     if (input.reservationPnr) payload.reservationPnr = clampStr(input.reservationPnr, 40).toUpperCase();
     if (input.airlinePnr) payload.airlinePnr = clampStr(input.airlinePnr, 40).toUpperCase();
     if (input.ticketNumber) payload.ticketNumber = clampStr(input.ticketNumber, 120);
+    if (input.airlineManageUrl) payload.airlineManageUrl = clampStr(input.airlineManageUrl, 500);
+    if (input.airlineTicketUrl) payload.airlineTicketUrl = clampStr(input.airlineTicketUrl, 500);
     if (input.ticketDeliveryStatus && input.ticketDeliveryStatus !== 'pending') {
       payload.ticketDeliveryStatus = input.ticketDeliveryStatus;
     }
@@ -1284,6 +1307,22 @@ export async function cancelBookingCustomer(id: string, reason: string): Promise
     await updateDoc(doc(db, 'bookings', id), {
       status: 'cancelled',
       notes: clampStr(reason || 'Cancelled by traveler', 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function submitBookingPaymentCustomer(
+  id: string,
+  input: { paymentMethod: string; notes: string },
+): Promise<void> {
+  const path = `bookings/${id}`;
+  try {
+    await updateDoc(doc(db, 'bookings', id), {
+      paymentMethod: clampStr(input.paymentMethod, 60) || 'Online Payment',
+      notes: clampStr(input.notes, 500),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -1315,6 +1354,8 @@ export async function updateBookingAdmin(
     reservationPnr: string;
     airlinePnr: string;
     ticketNumber: string;
+    airlineManageUrl: string;
+    airlineTicketUrl: string;
     ticketDeliveryStatus: Booking['ticketDeliveryStatus'];
     ticketDeliveredAt: string;
     promoCode: string;
@@ -1378,6 +1419,12 @@ export async function updateBookingAdmin(
     }
     if (updates.ticketNumber !== undefined) {
       extendedPayload.ticketNumber = clampStr(updates.ticketNumber, 120);
+    }
+    if (updates.airlineManageUrl !== undefined) {
+      extendedPayload.airlineManageUrl = clampStr(updates.airlineManageUrl, 500);
+    }
+    if (updates.airlineTicketUrl !== undefined) {
+      extendedPayload.airlineTicketUrl = clampStr(updates.airlineTicketUrl, 500);
     }
     if (updates.ticketDeliveryStatus !== undefined) {
       extendedPayload.ticketDeliveryStatus = updates.ticketDeliveryStatus;

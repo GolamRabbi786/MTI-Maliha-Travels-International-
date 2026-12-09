@@ -1,30 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  ArrowRight,
   Award,
   BedDouble,
   Calendar,
   CheckCircle2,
   ChevronRight,
   Copy,
+  CreditCard,
   FileCheck2,
   Gift,
+  Luggage,
   Map as MapIcon,
   MapPin,
-  Percent,
   Plane,
   PlayCircle,
   Plus,
+  Receipt,
   Search,
+  ShieldCheck,
   Sparkles,
-  Smartphone,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
-import { formatUserFacingError } from '../lib/businessLogic.ts';
-import { createInquiryDoc } from '../lib/firestoreService.ts';
+import { computePaymentLedgerSummary, formatUserFacingError } from '../lib/businessLogic.ts';
+import { createInquiryDoc, fetchUserBookings } from '../lib/firestoreService.ts';
 import type { Promotion, TravelPackage } from '../lib/types.ts';
 import {
   FlightLocationCombobox,
@@ -38,6 +41,7 @@ import {
 import type { AppRoute } from './TopNav.tsx';
 import { CountryFlag } from './AirlineLogo.tsx';
 import { ServiceEmblem, type ServiceEmblemId } from './BrandEmblems.tsx';
+import { PaymentLogo } from './PaymentLogos.tsx';
 
 function getPromoFallbackImage(promo: Promotion): string {
   if (promo.imageUrl) return promo.imageUrl;
@@ -158,6 +162,41 @@ export function HomeStorefront({
     }
     if (!customPhone && userProfile?.phone) setCustomPhone(userProfile.phone);
   }, [userProfile, firebaseUser, customName, customEmail, customPhone]);
+
+  const [tripAccountSummary, setTripAccountSummary] = useState<{
+    totalTrips: number;
+    confirmedTrips: number;
+    paidCount: number;
+    paidTotalUsd: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!firebaseUser?.uid) {
+      setTripAccountSummary(null);
+      return;
+    }
+    fetchUserBookings(firebaseUser.uid)
+      .then((rows) => {
+        if (!active) return;
+        const ledger = computePaymentLedgerSummary(rows);
+        const confirmedTrips = rows.filter(
+          (b) => b.status === 'confirmed' || b.status === 'checked_in' || b.status === 'completed',
+        ).length;
+        setTripAccountSummary({
+          totalTrips: rows.length,
+          confirmedTrips,
+          paidCount: ledger.paidCount,
+          paidTotalUsd: ledger.paidRevenue,
+        });
+      })
+      .catch(() => {
+        if (active) setTripAccountSummary(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid]);
 
   // Visa Tab State
   const [visaCountryCode, setVisaCountryCode] = useState('MY');
@@ -1447,44 +1486,109 @@ export function HomeStorefront({
         </div>
       </section>
 
-      {/* APP DOWNLOAD + 0% EMI PROMO ROW */}
+      {/* MY TRIPS + PAYMENT HISTORY & RECEIPTS SHOWCASE ROW */}
       <section className="max-w-[1140px] mx-auto px-4 sm:px-6 mt-8 grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 flex items-center justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00026E]">
-              <Smartphone className="h-4 w-4 text-blue-600" /> Android &amp; Mobile
-            </span>
-            <h3 className="text-lg font-extrabold text-[#00026E] mt-1">Download the {settings.brandShortName || 'MTI'} App</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Manage trips offline, get live gate notifications, and book on mobile in seconds.
-            </p>
+        {/* Card 1: My Trips & Detailed Itineraries */}
+        <div className="mti-feature-card mti-stagger-1 rounded-2xl bg-white border border-slate-200 p-6 flex flex-col justify-between gap-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#00026E]">
+                <Luggage className="h-4 w-4 text-blue-600" /> Live Itinerary Hub
+              </span>
+              <h3 className="text-xl font-extrabold text-[#00026E]">
+                My Trips &amp; E-Tickets
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Track flight segments, airport terminals &amp; approach roads, passenger manifests, official carrier PNR verification links, and downloadable e-tickets.
+              </p>
+            </div>
+            <div className="h-12 w-12 rounded-2xl bg-[#00026E] text-[#FCCD03] flex items-center justify-center shrink-0 shadow-sm">
+              <Plane className="h-6 w-6" />
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('bookings')}
-            className="shrink-0 rounded-lg bg-[#00026E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
-          >
-            My Trips
-          </button>
+
+          <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-bold text-[#00026E]">
+              <span>PNR &amp; Gate Guide</span>
+              <span className="text-slate-300">·</span>
+              <span>Airline Verify</span>
+              <span className="text-slate-300">·</span>
+              <span>PDF Tickets</span>
+            </div>
+            {tripAccountSummary ? (
+              <span className="font-extrabold text-emerald-700 tabular-nums">
+                {tripAccountSummary.totalTrips} Trip{tripAccountSummary.totalTrips === 1 ? '' : 's'} ({tripAccountSummary.confirmedTrips} Confirmed)
+              </span>
+            ) : (
+              <span className="font-semibold text-slate-500">Instant Sync</span>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-semibold text-slate-500">
+              View live booking status, baggage &amp; PDFs
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('bookings')}
+              className="mti-cta-sheen shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#00026E] hover:bg-[#0B1D8F] px-5 py-2.5 text-xs font-extrabold text-white cursor-pointer"
+            >
+              <span>My Trips</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 flex items-center justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-              <Percent className="h-4 w-4" /> Flexible Payments
-            </span>
-            <h3 className="text-lg font-extrabold text-[#00026E] mt-1">0% EMI Up to 36 Months</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Available on leading credit cards across flights, international holidays, and hotel bookings.
-            </p>
+        {/* Card 2: Payment History & Digital Receipts */}
+        <div className="mti-feature-card mti-stagger-2 rounded-2xl bg-white border border-slate-200 p-6 flex flex-col justify-between gap-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" /> Verified Billing Ledger
+              </span>
+              <h3 className="text-xl font-extrabold text-[#00026E]">
+                Payment History &amp; Receipts
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Review every settled payment across Cards, bKash, Nagad, 0% EMI &amp; NPSB banks, inspect TrxIDs, promo savings, and download official tax invoices.
+              </p>
+            </div>
+            <div className="h-12 w-12 rounded-2xl bg-[#FCCD03] text-[#00026E] flex items-center justify-center shrink-0 shadow-sm">
+              <Receipt className="h-6 w-6" />
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onTabChange('flight')}
-            className="shrink-0 rounded-lg bg-[#FCCD03] px-4 py-2 text-xs font-bold text-[#00026E] cursor-pointer"
-          >
-            Book Now
-          </button>
+
+          <div className="rounded-xl bg-[#F5F7FA] border border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <PaymentLogo id="visa" size="sm" className="h-5 w-10" />
+              <PaymentLogo id="mastercard" size="sm" className="h-5 w-10" />
+              <PaymentLogo id="bkash" size="sm" className="h-5 w-10" />
+              <PaymentLogo id="nagad" size="sm" className="h-5 w-10" />
+              <PaymentLogo id="emi" size="sm" className="h-5 w-10" />
+            </div>
+            {tripAccountSummary ? (
+              <span className="text-[11px] font-extrabold text-[#00026E] tabular-nums">
+                {tripAccountSummary.paidCount} Paid · {formatPrice(tripAccountSummary.paidTotalUsd, 'USD')}
+              </span>
+            ) : (
+              <span className="text-[11px] font-semibold text-slate-500">All Receipts &amp; Slips</span>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
+              <CreditCard className="h-3.5 w-3.5 text-[#00026E]" />
+              Complete payment history &amp; CSV export
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('payments')}
+              className="mti-cta-sheen shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#FCCD03] hover:bg-[#eab308] px-5 py-2.5 text-xs font-extrabold text-[#00026E] cursor-pointer"
+            >
+              <span>Payment History</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </section>
 

@@ -1,6 +1,26 @@
-import React from 'react';
-import { AlertTriangle, Calendar, Globe, Plane, ShieldCheck, UserCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Armchair,
+  Baby,
+  BookUser,
+  Calendar,
+  Globe,
+  Plane,
+  ShieldCheck,
+  User,
+  UserCheck,
+  Utensils,
+} from 'lucide-react';
 import type { BookingPassenger, SavedTraveler, UserProfile } from '../lib/types.ts';
+import {
+  AnimatedCountryField,
+  AnimatedGenderSelector,
+  AnimatedSelectField,
+  AnimatedTitleSelector,
+  FieldDatePicker,
+  type AnimatedSelectOption,
+} from './AnimatedFormControls.tsx';
 
 export function buildInitialPassengerList(params: {
   count: number;
@@ -11,7 +31,10 @@ export function buildInitialPassengerList(params: {
 }): BookingPassenger[] {
   const total = Math.max(1, Math.min(20, params.count || 1));
   const adults = Math.max(1, params.adults ?? total);
-  const nameParts = (params.userProfile?.displayName || params.fallbackEmailName || '').trim().split(/\s+/).filter(Boolean);
+  const nameParts = (params.userProfile?.displayName || params.fallbackEmailName || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const firstDefault = params.userProfile?.firstName || nameParts[0] || '';
   const lastDefault = params.userProfile?.lastName || nameParts.slice(1).join(' ') || '';
 
@@ -140,6 +163,28 @@ interface PassengerManifestFormProps {
 
 const TITLES: ReadonlyArray<BookingPassenger['title']> = ['MR.', 'MS.', 'MRS.', 'MSTR.', 'MISS'];
 
+const PAX_TYPE_OPTIONS: AnimatedSelectOption[] = [
+  { value: 'ADULT', label: 'ADULT', description: '12+ years', badge: 'ADT', icon: <User className="h-3.5 w-3.5" /> },
+  { value: 'CHILD', label: 'CHILD', description: '2 – 11 years', badge: 'CHD', icon: <UserCheck className="h-3.5 w-3.5" /> },
+  { value: 'INFANT', label: 'INFANT', description: 'Under 2 years', badge: 'INF', icon: <Baby className="h-3.5 w-3.5" /> },
+];
+
+const MEAL_OPTIONS: AnimatedSelectOption[] = [
+  { value: 'Standard', label: 'Standard Meal', description: 'Default airline catering', badge: 'STD', icon: <Utensils className="h-3.5 w-3.5" /> },
+  { value: 'Halal', label: 'Muslim / Halal', description: 'Certified halal preparation', badge: 'MOML', icon: <Utensils className="h-3.5 w-3.5" /> },
+  { value: 'Vegetarian', label: 'Asian Vegetarian', description: 'Plant-based & dairy', badge: 'AVML', icon: <Utensils className="h-3.5 w-3.5" /> },
+  { value: 'Vegan', label: 'Strict Vegan', description: '100% plant-derived', badge: 'VGML', icon: <Utensils className="h-3.5 w-3.5" /> },
+  { value: 'Child Meal', label: 'Child Meal', description: 'Kid-friendly portions', badge: 'CHML', icon: <Utensils className="h-3.5 w-3.5" /> },
+  { value: 'Diabetic', label: 'Diabetic / Low Sugar', description: 'Low glycemic menu', badge: 'DBML', icon: <Utensils className="h-3.5 w-3.5" /> },
+];
+
+const SEAT_OPTIONS: AnimatedSelectOption[] = [
+  { value: 'Any', label: 'No Preference', description: 'Best available cabin seat', badge: 'ANY', icon: <Armchair className="h-3.5 w-3.5" /> },
+  { value: 'Window', label: 'Window Seat', description: 'Scenic view & wall rest', badge: 'WIN', icon: <Armchair className="h-3.5 w-3.5" /> },
+  { value: 'Aisle', label: 'Aisle Seat', description: 'Easy legroom & exit access', badge: 'AIS', icon: <Armchair className="h-3.5 w-3.5" /> },
+  { value: 'Forward Cabin', label: 'Forward Cabin', description: 'Front rows · quick deplaning', badge: 'FWD', icon: <Armchair className="h-3.5 w-3.5" /> },
+];
+
 export function PassengerManifestForm({
   passengers,
   onChange,
@@ -150,6 +195,19 @@ export function PassengerManifestForm({
   showFlightPreferences = true,
   compact = false,
 }: PassengerManifestFormProps) {
+  const [selectedSavedMap, setSelectedSavedMap] = useState<Record<number, string>>({});
+
+  const savedTravelerOptions = useMemo<AnimatedSelectOption[]>(
+    () =>
+      savedTravelers.map((t) => ({
+        value: t.id,
+        label: `${t.title} ${t.firstName} ${t.lastName}`,
+        description: t.passportNumber ? `${t.nationality} · ${t.passportNumber}` : t.nationality,
+        icon: <BookUser className="h-3.5 w-3.5" />,
+      })),
+    [savedTravelers],
+  );
+
   const updateAt = (index: number, patch: Partial<BookingPassenger>) => {
     const next = passengers.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
     onChange(next);
@@ -162,11 +220,15 @@ export function PassengerManifestForm({
         return (
           <div
             key={`pax_${idx}`}
-            className={`rounded-xl border border-slate-200 ${compact ? 'p-3.5 bg-slate-50/70' : 'p-4 sm:p-5 bg-slate-50/50'} space-y-3.5`}
+            style={{ animationDelay: `${Math.min(idx, 5) * 45}ms` }}
+            className={`mti-panel-enter rounded-2xl border border-slate-200/90 ${
+              compact ? 'p-3.5 sm:p-4 bg-slate-50/75' : 'p-4 sm:p-5 bg-gradient-to-b from-slate-50/80 to-white'
+            } space-y-4 shadow-2xs`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#00026E] text-[11px] font-extrabold text-[#FCCD03]">
+            {/* Card Header with Animated Pax Type & Saved Traveler Selectors */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200/80">
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#00026E] text-xs font-extrabold text-[#FCCD03] shadow-xs">
                   {idx + 1}
                 </span>
                 <div>
@@ -174,196 +236,199 @@ export function PassengerManifestForm({
                     {idx === 0 ? 'Primary Traveler / Lead Passenger' : `Co-Traveler ${idx + 1}`}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Enter exact name and passport details matching travel ID
+                    Enter exact name and ID details matching passport or NID
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label={`Passenger ${idx + 1} type`}
-                  value={p.paxType}
-                  onChange={(e) =>
-                    updateAt(idx, { paxType: e.target.value as BookingPassenger['paxType'] })
-                  }
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-[#00026E]"
-                >
-                  <option value="ADULT">ADULT</option>
-                  <option value="CHILD">CHILD</option>
-                  <option value="INFANT">INFANT</option>
-                </select>
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <div className="w-full sm:w-auto min-w-[205px]">
+                  <AnimatedSelectField
+                    ariaLabel={`Passenger ${idx + 1} type`}
+                    size="md"
+                    value={p.paxType}
+                    onChange={(val) => updateAt(idx, { paxType: val as BookingPassenger['paxType'] })}
+                    options={PAX_TYPE_OPTIONS}
+                    align="right"
+                    dropdownMinWidth={230}
+                  />
+                </div>
 
                 {savedTravelers.length > 0 && (
-                  <select
-                    aria-label={`Fill traveler ${idx + 1} from saved`}
-                    defaultValue=""
-                    onChange={(e) => {
-                      const chosen = savedTravelers.find((t) => t.id === e.target.value);
-                      if (chosen) {
-                        updateAt(idx, {
-                          title: chosen.title,
-                          firstName: chosen.firstName,
-                          lastName: chosen.lastName,
-                          dob: chosen.dob || p.dob || '',
-                          nationality: chosen.nationality || p.nationality || 'Bangladesh',
-                          passportNumber: chosen.passportNumber || '',
-                          passportExpiry: chosen.passportExpiry || '',
-                          frequentFlyer: chosen.frequentFlyer || '',
-                        });
-                      }
-                    }}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#00026E]"
-                  >
-                    <option value="">Fill from Saved Travelers</option>
-                    {savedTravelers.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.title} {t.firstName} {t.lastName}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-full sm:w-auto min-w-[235px]">
+                    <AnimatedSelectField
+                      ariaLabel={`Fill traveler ${idx + 1} from saved`}
+                      size="md"
+                      placeholder="Fill from Saved Travelers"
+                      leadingIcon={<BookUser className="h-3.5 w-3.5" />}
+                      value={selectedSavedMap[idx] || ''}
+                      onChange={(chosenId) => {
+                        setSelectedSavedMap((prev) => ({ ...prev, [idx]: chosenId }));
+                        const chosen = savedTravelers.find((t) => t.id === chosenId);
+                        if (chosen) {
+                          updateAt(idx, {
+                            title: chosen.title,
+                            firstName: chosen.firstName,
+                            lastName: chosen.lastName,
+                            dob: chosen.dob || p.dob || '',
+                            nationality: chosen.nationality || p.nationality || 'Bangladesh',
+                            passportNumber: chosen.passportNumber || '',
+                            passportExpiry: chosen.passportExpiry || '',
+                            passportCountry: chosen.nationality || p.passportCountry || 'Bangladesh',
+                            frequentFlyer: chosen.frequentFlyer || '',
+                          });
+                        }
+                      }}
+                      options={savedTravelerOptions}
+                      align="right"
+                      dropdownMinWidth={270}
+                    />
+                  </div>
                 )}
               </div>
             </div>
 
             {/* Title selector */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Title:</span>
-              {TITLES.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => updateAt(idx, { title: t })}
-                  className={`px-2.5 py-1 rounded-md text-xs font-bold border cursor-pointer transition-colors ${
-                    p.title === t
-                      ? 'bg-[#00026E] text-white border-[#00026E]'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Title / Salutation
+              </span>
+              <AnimatedTitleSelector
+                value={p.title}
+                options={TITLES}
+                onChange={(t) => updateAt(idx, { title: t })}
+              />
             </div>
 
             {/* Name + DOB + Gender */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
                   Given Name (First) <span className="text-rose-600">*</span>
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={p.firstName}
-                  onChange={(e) => updateAt(idx, { firstName: e.target.value })}
-                  placeholder="As on Passport / NID"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#00026E]"
-                />
+                <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                  <User className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    required
+                    value={p.firstName}
+                    onChange={(e) => updateAt(idx, { firstName: e.target.value })}
+                    placeholder="As on Passport / NID"
+                    className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
                   Last Name (Surname) <span className="text-rose-600">*</span>
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={p.lastName}
-                  onChange={(e) => updateAt(idx, { lastName: e.target.value })}
-                  placeholder="As on Passport / NID"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#00026E]"
-                />
+                <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                  <User className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    required
+                    value={p.lastName}
+                    onChange={(e) => updateAt(idx, { lastName: e.target.value })}
+                    placeholder="As on Passport / NID"
+                    className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                   <Calendar className="h-3 w-3 text-[#00026E]" />
                   <span>Date of Birth {requireDob && <span className="text-rose-600">*</span>}</span>
                 </label>
-                <input
-                  type="date"
+                <FieldDatePicker
+                  variant="dob"
                   required={requireDob}
-                  max={new Date().toISOString().slice(0, 10)}
                   value={p.dob || ''}
-                  onChange={(e) => updateAt(idx, { dob: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium tabular-nums text-slate-900 focus:border-[#00026E]"
+                  onChange={(iso) => updateAt(idx, { dob: iso })}
+                  ariaLabel={`Traveler ${idx + 1} Date of Birth`}
+                  align="left"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                   <UserCheck className="h-3 w-3 text-[#00026E]" />
                   <span>Gender</span>
                 </label>
-                <select
+                <AnimatedGenderSelector
                   value={p.gender || 'Male'}
-                  onChange={(e) => updateAt(idx, { gender: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#00026E]"
-                >
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
+                  onChange={(genderVal) => updateAt(idx, { gender: genderVal })}
+                />
               </div>
             </div>
 
             {/* Passport & Nationality details */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                   <Globe className="h-3 w-3 text-[#00026E]" />
                   <span>Nationality</span>
                 </label>
-                <input
-                  type="text"
+                <AnimatedCountryField
                   value={p.nationality || ''}
-                  onChange={(e) => updateAt(idx, { nationality: e.target.value })}
-                  placeholder="Bangladesh"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#00026E]"
+                  onChange={(country) => updateAt(idx, { nationality: country })}
+                  placeholder="Select nationality"
+                  ariaLabel={`Traveler ${idx + 1} Nationality`}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                   <ShieldCheck className="h-3 w-3 text-[#00026E]" />
                   <span>Passport / NID No {requirePassport && <span className="text-rose-600">*</span>}</span>
                 </label>
-                <input
-                  type="text"
-                  required={requirePassport}
-                  value={p.passportNumber || ''}
-                  onChange={(e) => updateAt(idx, { passportNumber: e.target.value.toUpperCase() })}
-                  placeholder="e.g. A09283741"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-mono uppercase text-slate-900 focus:border-[#00026E]"
-                />
+                <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                  <ShieldCheck className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    required={requirePassport}
+                    value={p.passportNumber || ''}
+                    onChange={(e) => updateAt(idx, { passportNumber: e.target.value.toUpperCase() })}
+                    placeholder="e.g. A09283741"
+                    className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-mono font-bold uppercase text-slate-900 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Passport Expiry {requirePassport && <span className="text-rose-600">*</span>}
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+                  <Calendar className="h-3 w-3 text-[#00026E]" />
+                  <span>Passport Expiry {requirePassport && <span className="text-rose-600">*</span>}</span>
                 </label>
-                <input
-                  type="date"
+                <FieldDatePicker
+                  variant="expiry"
                   required={requirePassport}
                   value={p.passportExpiry || ''}
-                  onChange={(e) => updateAt(idx, { passportExpiry: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium tabular-nums text-slate-900 focus:border-[#00026E]"
+                  referenceDate={travelDate}
+                  onChange={(iso) => updateAt(idx, { passportExpiry: iso })}
+                  ariaLabel={`Traveler ${idx + 1} Passport Expiry`}
+                  align="left"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Issuing Country</label>
-                <input
-                  type="text"
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+                  <Globe className="h-3 w-3 text-[#00026E]" />
+                  <span>Issuing Country</span>
+                </label>
+                <AnimatedCountryField
                   value={p.passportCountry || ''}
-                  onChange={(e) => updateAt(idx, { passportCountry: e.target.value })}
-                  placeholder="Bangladesh"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#00026E]"
+                  onChange={(country) => updateAt(idx, { passportCountry: country })}
+                  placeholder="Issuing country"
+                  ariaLabel={`Traveler ${idx + 1} Issuing Country`}
+                  align="right"
                 />
               </div>
             </div>
 
             {nearExpiry && (
-              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-800">
+              <div className="mti-panel-enter flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                 <span>
                   Heads up: Passport expires within 6 months of departure. Most international destinations require 6+ months passport validity.
@@ -372,47 +437,50 @@ export function PassengerManifestForm({
             )}
 
             {showFlightPreferences && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/70">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                     <Plane className="h-3 w-3 text-[#00026E]" />
                     <span>Frequent Flyer No (Optional)</span>
                   </label>
-                  <input
-                    type="text"
-                    value={p.frequentFlyer || ''}
-                    onChange={(e) => updateAt(idx, { frequentFlyer: e.target.value.toUpperCase() })}
-                    placeholder="Airline loyalty member ID"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-mono text-slate-900"
+                  <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                    <Plane className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={p.frequentFlyer || ''}
+                      onChange={(e) => updateAt(idx, { frequentFlyer: e.target.value.toUpperCase() })}
+                      placeholder="Airline loyalty member ID"
+                      className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+                    <Utensils className="h-3 w-3 text-[#00026E]" />
+                    <span>Meal Preference</span>
+                  </label>
+                  <AnimatedSelectField
+                    ariaLabel={`Traveler ${idx + 1} Meal Preference`}
+                    value={p.mealPreference || 'Standard'}
+                    onChange={(val) => updateAt(idx, { mealPreference: val })}
+                    options={MEAL_OPTIONS}
+                    align="left"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Meal Preference</label>
-                  <select
-                    value={p.mealPreference || 'Standard'}
-                    onChange={(e) => updateAt(idx, { mealPreference: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900"
-                  >
-                    <option value="Standard">Standard Meal</option>
-                    <option value="Halal">Muslim / Halal (MOML)</option>
-                    <option value="Vegetarian">Asian Vegetarian (AVML)</option>
-                    <option value="Vegan">Vegan (VGML)</option>
-                    <option value="Child Meal">Child Meal (CHML)</option>
-                    <option value="Diabetic">Diabetic (DBML)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Seat Preference</label>
-                  <select
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
+                    <Armchair className="h-3 w-3 text-[#00026E]" />
+                    <span>Seat Preference</span>
+                  </label>
+                  <AnimatedSelectField
+                    ariaLabel={`Traveler ${idx + 1} Seat Preference`}
                     value={p.seatPreference || 'Any'}
-                    onChange={(e) => updateAt(idx, { seatPreference: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900"
-                  >
-                    <option value="Any">No Preference</option>
-                    <option value="Window">Window Seat</option>
-                    <option value="Aisle">Aisle Seat</option>
-                    <option value="Forward Cabin">Forward Cabin</option>
-                  </select>
+                    onChange={(val) => updateAt(idx, { seatPreference: val })}
+                    options={SEAT_OPTIONS}
+                    align="right"
+                  />
                 </div>
               </div>
             )}

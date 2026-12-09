@@ -10,11 +10,15 @@ import {
   Clock,
   Info,
   Luggage,
+  Mail,
   MapPin,
+  MessageSquare,
+  Phone,
   Plane,
   Plus,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Tag,
   Trash2,
   Users,
@@ -638,33 +642,50 @@ export function FlightResultsView({
                 </span>
               </button>
               {quickTravelerOpen && (
-                <div className="mti-dropdown-enter absolute right-0 top-full mt-2 z-50 w-64 rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 text-slate-900 space-y-3">
+                <div className="mti-dropdown-enter absolute right-0 top-full mt-2 z-50 w-72 rounded-2xl bg-white border border-slate-200 shadow-2xl p-4 text-slate-900 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#00026E]">Adults</span>
+                    <span className="text-xs font-bold text-[#00026E]">Adults (12+ yrs)</span>
                     <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => setQuickAdults(Math.max(1, quickAdults - 1))} className="h-7 w-7 rounded border border-slate-200 font-bold cursor-pointer">-</button>
-                      <span className="w-5 text-center text-xs font-bold">{quickAdults}</span>
-                      <button type="button" onClick={() => setQuickAdults(Math.min(9, quickAdults + 1))} className="h-7 w-7 rounded border border-slate-200 font-bold cursor-pointer">+</button>
+                      <button type="button" onClick={() => setQuickAdults(Math.max(1, quickAdults - 1))} className="h-7 w-7 rounded-lg border border-slate-200 hover:border-[#00026E] font-bold cursor-pointer">-</button>
+                      <span className="w-5 text-center text-xs font-extrabold tabular-nums text-[#00026E]">{quickAdults}</span>
+                      <button type="button" onClick={() => setQuickAdults(Math.min(9, quickAdults + 1))} className="h-7 w-7 rounded-lg border border-slate-200 hover:border-[#00026E] font-bold cursor-pointer">+</button>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {(['ECO', 'PEC', 'BUS', 'FST'] as const).map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setQuickCabin(c)}
-                        className={`py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                          quickCabin === c ? 'bg-[#00026E] text-white border-[#00026E]' : 'bg-slate-50 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {c}
-                      </button>
-                    ))}
+                    {(
+                      [
+                        ['ECO', 'Economy'],
+                        ['PEC', 'Prem. Eco'],
+                        ['BUS', 'Business'],
+                        ['FST', 'First Class'],
+                      ] as const
+                    ).map(([code, label]) => {
+                      const active = quickCabin === code;
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          data-selected={active ? 'true' : 'false'}
+                          onClick={() => setQuickCabin(code)}
+                          className={`mti-option-card py-2 px-2.5 rounded-xl text-left border cursor-pointer ${
+                            active ? 'bg-[#00026E] text-white border-[#00026E]' : 'bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          <span className="flex items-center justify-between text-xs font-extrabold">
+                            <span>{code}</span>
+                            {active && <Check className="mti-check-pop h-3 w-3 text-[#FCCD03]" />}
+                          </span>
+                          <span className={`block text-[10px] ${active ? 'text-blue-200' : 'text-slate-500'}`}>
+                            {label}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                   <button
                     type="button"
                     onClick={() => setQuickTravelerOpen(false)}
-                    className="w-full rounded-lg bg-[#FCCD03] py-1.5 text-xs font-extrabold text-[#00026E] cursor-pointer"
+                    className="w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-2 text-xs font-extrabold text-[#00026E] cursor-pointer"
                   >
                     Done
                   </button>
@@ -3435,16 +3456,26 @@ export function FlightCheckoutView({
             </div>
 
             {/* Hot Deals & Coupon Code */}
-            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
-              <h3 className="text-sm font-extrabold text-[#00026E]">Hot Deals &amp; Coupon Code</h3>
+            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[#00026E] flex items-center gap-1.5">
+                  <Tag className="h-4 w-4 text-[#00026E]" /> Hot Deals &amp; Coupon Code
+                </h3>
+                {activePromo && (
+                  <span className="mti-check-pop rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                    {activePromo.code} Active
+                  </span>
+                )}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {flightPromos.map((p) => {
                   const active = selectedPromoCode.toUpperCase() === p.code.toUpperCase();
                   return (
                     <label
                       key={p.id}
-                      className={`rounded-xl border p-3 flex items-start gap-2.5 cursor-pointer ${
-                        active ? 'border-[#00026E] bg-blue-50/40' : 'border-slate-200'
+                      data-selected={active ? 'true' : 'false'}
+                      className={`mti-option-card rounded-xl border p-3.5 flex items-start gap-3 cursor-pointer ${
+                        active ? 'border-[#00026E] bg-blue-50/50' : 'border-slate-200 bg-white'
                       }`}
                     >
                       <input
@@ -3454,12 +3485,20 @@ export function FlightCheckoutView({
                         onChange={() => {
                           setSelectedPromoCode(p.code);
                           setManualPromoInput(p.code);
+                          setPromoFeedback(`Promo ${p.code} applied!`);
                         }}
-                        className="mt-1 accent-[#00026E]"
+                        className="sr-only"
                       />
-                      <div>
-                        <p className="text-xs font-bold text-[#00026E]">{p.title}</p>
-                        <p className="text-[11px] font-mono text-slate-500 mt-0.5">Code: {p.code}</p>
+                      <span
+                        className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                          active ? 'bg-[#00026E] border-[#00026E] text-[#FCCD03]' : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {active && <Check className="mti-check-pop h-3 w-3" />}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#00026E]">{p.title}</p>
+                        <p className="text-[11px] font-mono font-bold text-slate-500 mt-0.5">Code: {p.code}</p>
                       </div>
                     </label>
                   );
@@ -3467,30 +3506,33 @@ export function FlightCheckoutView({
               </div>
 
               <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={manualPromoInput}
-                  onChange={(e) => setManualPromoInput(e.target.value)}
-                  placeholder="Enter Coupon or VIP Code (e.g. DOMB1126)"
-                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono uppercase"
-                />
+                <div className="mti-field-box flex-1 relative rounded-xl border border-slate-200 bg-white">
+                  <Sparkles className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={manualPromoInput}
+                    onChange={(e) => setManualPromoInput(e.target.value)}
+                    placeholder="Enter Coupon or VIP Code (e.g. DOMB1126)"
+                    className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-mono font-bold uppercase text-slate-900 focus:outline-none"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={handleApplyFlightCoupon}
-                  className="rounded-lg bg-[#00026E] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                  className="rounded-xl bg-[#00026E] hover:bg-[#0B177C] px-5 py-2 text-xs font-extrabold text-white cursor-pointer"
                 >
                   Apply
                 </button>
               </div>
               {promoFeedback && (
-                <p className={`text-xs font-semibold ${activePromo ? 'text-emerald-700' : 'text-rose-600'}`}>
+                <p className={`mti-panel-enter text-xs font-semibold ${activePromo ? 'text-emerald-700' : 'text-rose-600'}`}>
                   {promoFeedback}
                 </p>
               )}
             </div>
 
             {/* Enter Traveller Details */}
-            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#00026E]">
@@ -3512,80 +3554,143 @@ export function FlightCheckoutView({
                 showFlightPreferences
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Confirmation Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="traveler@example.com"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Confirmation Email *</label>
+                  <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                    <Mail className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="traveler@example.com"
+                      className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none"
+                    />
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Contact Phone Number *</label>
-                  <input
-                    type="text"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+880 1XXX-XXXXXX"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1.5">Contact Phone Number *</label>
+                  <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                    <Phone className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+880 1XXX-XXXXXX"
+                      className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Special Remarks / Wheelchair / Transit Note (Optional)</label>
-                  <input
-                    type="text"
-                    maxLength={220}
-                    value={specialRemarks}
-                    onChange={(e) => setSpecialRemarks(e.target.value)}
-                    placeholder="Special assistance, bassinet request, or corporate desk remark"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
+                <div className="sm:col-span-2 space-y-2">
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    Special Remarks / Quick Assistance Options (Optional)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['Wheelchair Assistance', 'Adjacent Seats', 'Bassinet Request', 'Corporate Billing Desk'].map((tag) => {
+                      const active = specialRemarks.toLowerCase().includes(tag.toLowerCase());
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          data-selected={active ? 'true' : 'false'}
+                          onClick={() => {
+                            const parts = specialRemarks
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean);
+                            const nextParts = active
+                              ? parts.filter((s) => s.toLowerCase() !== tag.toLowerCase())
+                              : [...parts, tag];
+                            setSpecialRemarks(nextParts.join(', '));
+                          }}
+                          className={`mti-option-card inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                            active
+                              ? 'bg-[#00026E] text-white border-[#00026E]'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:text-[#00026E]'
+                          }`}
+                        >
+                          {active && <Check className="mti-check-pop h-3 w-3 text-[#FCCD03]" />}
+                          <span>{tag}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mti-field-box relative rounded-xl border border-slate-200 bg-white">
+                    <MessageSquare className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      maxLength={220}
+                      value={specialRemarks}
+                      onChange={(e) => setSpecialRemarks(e.target.value)}
+                      placeholder="Special assistance, bassinet request, or corporate desk remark"
+                      className="w-full min-h-[42px] rounded-xl bg-transparent pl-8 pr-3 py-2 text-xs font-medium text-slate-900 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* Protection Add-ons */}
-            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-3">
-              <h3 className="text-sm font-extrabold text-[#00026E]">Travel Protection &amp; Flight Ancillaries</h3>
-              {[
-                ['travelInsurance', 'Travel Insurance Coverage', 3.5],
-                ['refundProtection', '100% Refund Protection on Emergency Cancellation', 6],
-                ['baggageProtection', 'Lost Baggage Protection', 4.5],
-                ['smsWeather', 'SMS Flight & Weather Alerts', 0.5],
-              ].map(([key, label, priceUsd]) => {
-                const k = key as keyof typeof addons;
-                return (
-                  <label key={k} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 cursor-pointer">
-                    <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-3">
+              <h3 className="text-sm font-extrabold text-[#00026E] flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-[#00026E]" /> Travel Protection &amp; Flight Ancillaries
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {(
+                  [
+                    ['travelInsurance', 'Travel Insurance Coverage', 'Medical & delay shield abroad', 3.5],
+                    ['refundProtection', '100% Refund Protection', 'Emergency cancellation coverage', 6],
+                    ['baggageProtection', 'Lost Baggage Protection', 'Priority bag tracking & payout', 4.5],
+                    ['smsWeather', 'SMS Flight & Weather Alerts', 'Real-time gate & schedule SMS', 0.5],
+                  ] as const
+                ).map(([key, label, sub, priceUsd]) => {
+                  const active = addons[key];
+                  return (
+                    <label
+                      key={key}
+                      data-selected={active ? 'true' : 'false'}
+                      className={`mti-option-card flex items-center justify-between gap-3 rounded-xl border p-3.5 cursor-pointer ${
+                        active ? 'border-[#00026E] bg-blue-50/45' : 'border-slate-200 bg-white'
+                      }`}
+                    >
                       <input
                         type="checkbox"
-                        checked={addons[k]}
-                        onChange={() => setAddons({ ...addons, [k]: !addons[k] })}
-                        className="accent-[#00026E]"
+                        checked={active}
+                        onChange={() => setAddons({ ...addons, [key]: !active })}
+                        className="sr-only"
                       />
-                      {label as string}
-                    </span>
-                    <span className="text-xs font-bold text-[#00026E] tabular-nums">
-                      +{formatPrice(priceUsd as number)}
-                    </span>
-                  </label>
-                );
-              })}
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                            active ? 'bg-[#00026E] border-[#00026E] text-[#FCCD03]' : 'border-slate-300 bg-white'
+                          }`}
+                        >
+                          {active && <Check className="mti-check-pop h-3.5 w-3.5" />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs font-extrabold text-[#00026E] truncate">{label}</span>
+                          <span className="block text-[10px] text-slate-500 truncate">{sub}</span>
+                        </span>
+                      </span>
+                      <span className="text-xs font-extrabold text-[#00026E] tabular-nums shrink-0">
+                        +{formatPrice(priceUsd)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             {error && (
-              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800">{error}</div>
+              <div className="mti-panel-enter rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-semibold text-rose-800">{error}</div>
             )}
           </div>
 
           {/* Sticky Right Fare Summary */}
           <aside className="lg:col-span-4">
-            <div className="sticky top-20 rounded-xl bg-white border border-slate-200 p-5 space-y-4 shadow-sm">
+            <div className="sticky top-20 rounded-2xl bg-white border border-slate-200 p-5 space-y-4 shadow-sm">
               <h3 className="text-base font-extrabold text-[#00026E] border-b border-slate-100 pb-3">
                 Fare Summary
               </h3>
@@ -3644,7 +3749,7 @@ export function FlightCheckoutView({
                   setError('');
                   setReviewModalOpen(true);
                 }}
-                className="w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-3 text-sm font-extrabold text-[#00026E] cursor-pointer"
+                className="mti-cta-sheen w-full rounded-xl bg-[#FCCD03] hover:bg-[#eec100] py-3 text-sm font-extrabold text-[#00026E] cursor-pointer"
               >
                 Continue to Payment
               </button>
@@ -3656,7 +3761,7 @@ export function FlightCheckoutView({
       {/* Review Details Modal */}
       {reviewModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 my-8">
+          <div className="mti-modal-enter w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4 my-8">
             <h3 className="text-lg font-extrabold text-[#00026E]">Review Traveler &amp; Flight Details</h3>
             <p className="text-xs text-slate-600">
               Please verify every passenger name, date of birth, and passport matches government ID before proceeding to payment.

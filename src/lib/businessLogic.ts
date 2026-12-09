@@ -36,6 +36,7 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   enableVisa: true,
   enableGiftCards: true,
   enabledPaymentMethods: ['card', 'bkash', 'nagad', 'upay', 'rocket', 'tap', 'npsb', 'netbanking', 'emi'],
+  enabledCardNetworks: ['visa', 'mastercard', 'amex', 'nexus', 'other'],
   paymentGatewayNote: '256-bit SSL encrypted checkout. Instant e-ticket & voucher confirmation across Bangladesh and global gateways.',
   defaultCurrency: 'BDT',
   exchangeRateBdt: 120,
@@ -530,5 +531,155 @@ export function getCustomerTicketDisplay(booking: Booking): {
     ticketNumber: booking.ticketNumber || 'Issued at Desk',
   };
 }
+
+export type ResolvedPaymentBrandKey =
+  | 'visa'
+  | 'mastercard'
+  | 'amex'
+  | 'nexus'
+  | 'bkash'
+  | 'nagad'
+  | 'rocket'
+  | 'upay'
+  | 'tap'
+  | 'npsb'
+  | 'brac'
+  | 'ebl'
+  | 'emi'
+  | 'netbanking'
+  | 'other'
+  | 'card';
+
+export function resolvePaymentBrandKey(method?: string): ResolvedPaymentBrandKey {
+  const m = (method || '').toLowerCase();
+  if (!m) return 'card';
+  if (m.includes('bkash')) return 'bkash';
+  if (m.includes('nagad')) return 'nagad';
+  if (m.includes('rocket')) return 'rocket';
+  if (m.includes('upay')) return 'upay';
+  if (m.includes('tap')) return 'tap';
+  if (m.includes('mastercard')) return 'mastercard';
+  if (m.includes('american express') || m.includes('amex')) return 'amex';
+  if (m.includes('nexus') || m.includes('dbbl')) return 'nexus';
+  if (m.includes('brac')) return 'brac';
+  if (m.includes('eastern') || m.includes('ebl')) return 'ebl';
+  if (m.includes('npsb') || m.includes('rtgs')) return 'npsb';
+  if (m.includes('net banking')) return 'netbanking';
+  if (m.includes('emi')) return 'emi';
+  if (m.includes('visa')) return 'visa';
+  if (
+    m.includes('other') ||
+    m.includes('unionpay') ||
+    m.includes('jcb') ||
+    m.includes('discover') ||
+    m.includes('rupay') ||
+    m.includes('bank card')
+  ) {
+    return 'other';
+  }
+  return 'card';
+}
+
+export function extractPaymentTransactionRef(notes?: string): string {
+  const raw = (notes || '').trim();
+  if (!raw) return '';
+  const trxMatch = raw.match(/\bTrxID\s+([A-Z0-9-]{4,32})/i);
+  if (trxMatch?.[1]) return `TrxID ${trxMatch[1].toUpperCase()}`;
+  const bankMatch = raw.match(/\bRef:\s*([A-Z0-9-]{4,32})/i);
+  if (bankMatch?.[1]) return `Ref ${bankMatch[1]}`;
+  const endingMatch = raw.match(/ending\s+(\d{4})/i);
+  if (endingMatch?.[1]) return `Card •••• ${endingMatch[1]}`;
+  return '';
+}
+
+export interface PaymentChannelSummary {
+  channel: string;
+  brandKey: ResolvedPaymentBrandKey;
+  count: number;
+  amount: number;
+}
+
+export interface PaymentLedgerSummary {
+  totalTransactions: number;
+  paidRevenue: number;
+  unpaidDue: number;
+  refundedAmount: number;
+  totalDiscountsSaved: number;
+  paidCount: number;
+  unpaidCount: number;
+  refundedCount: number;
+  channelBreakdown: PaymentChannelSummary[];
+}
+
+export function computePaymentLedgerSummary(bookings: Booking[]): PaymentLedgerSummary {
+  let paidRevenue = 0;
+  let unpaidDue = 0;
+  let refundedAmount = 0;
+  let totalDiscountsSaved = 0;
+  let paidCount = 0;
+  let unpaidCount = 0;
+  let refundedCount = 0;
+
+  const channelMap = new Map<string, PaymentChannelSummary>();
+
+  for (const b of bookings) {
+    const amt = Number(b.totalAmount) || 0;
+    const disc = Number(b.discountAmount) || 0;
+
+    if (b.paymentStatus === 'paid') {
+      paidRevenue += amt;
+      paidCount += 1;
+      totalDiscountsSaved += disc;
+    } else if (b.paymentStatus === 'refunded') {
+      refundedAmount += amt;
+      refundedCount += 1;
+    } else if (b.status !== 'cancelled') {
+      unpaidDue += amt;
+      unpaidCount += 1;
+      totalDiscountsSaved += disc;
+    }
+
+    const brandKey = resolvePaymentBrandKey(b.paymentMethod);
+    const channelLabel =
+      brandKey === 'bkash'
+        ? 'bKash'
+        : brandKey === 'nagad'
+          ? 'Nagad'
+          : brandKey === 'emi'
+            ? '0% EMI'
+            : brandKey === 'npsb' || brandKey === 'netbanking' || brandKey === 'brac' || brandKey === 'ebl'
+              ? 'Bank / NPSB'
+              : brandKey === 'rocket' || brandKey === 'upay' || brandKey === 'tap'
+                ? 'Other MFS'
+                : 'Cards';
+
+    const existing = channelMap.get(channelLabel) ?? {
+      channel: channelLabel,
+      brandKey: brandKey === 'other' ? 'card' : brandKey,
+      count: 0,
+      amount: 0,
+    };
+    existing.count += 1;
+    if (b.paymentStatus === 'paid') {
+      existing.amount = roundMoney(existing.amount + amt);
+    }
+    channelMap.set(channelLabel, existing);
+  }
+
+  const channelBreakdown = Array.from(channelMap.values()).sort((a, b) => b.amount - a.amount || b.count - a.count);
+
+  return {
+    totalTransactions: bookings.length,
+    paidRevenue: roundMoney(paidRevenue),
+    unpaidDue: roundMoney(unpaidDue),
+    refundedAmount: roundMoney(refundedAmount),
+    totalDiscountsSaved: roundMoney(totalDiscountsSaved),
+    paidCount,
+    unpaidCount,
+    refundedCount,
+    channelBreakdown,
+  };
+}
+
 
 

@@ -114,6 +114,8 @@ export interface Booking {
   reservationPnr?: string;
   airlinePnr?: string;
   ticketNumber?: string;
+  airlineManageUrl?: string;
+  airlineTicketUrl?: string;
   ticketDeliveryStatus?: 'pending' | 'issued' | 'delivered';
   ticketDeliveredAt?: string;
   promoCode?: string;
@@ -255,6 +257,7 @@ export interface BusinessSettings {
   enableVisa?: boolean;
   enableGiftCards?: boolean;
   enabledPaymentMethods?: string[];
+  enabledCardNetworks?: string[];
   paymentGatewayNote?: string;
   defaultCurrency: string;
   exchangeRateBdt?: number;

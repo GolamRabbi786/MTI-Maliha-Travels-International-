@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
@@ -73,7 +74,12 @@ interface AuthContextValue {
   refreshProfile: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
-  registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  registerWithEmail: (
+    name: string,
+    email: string,
+    password: string,
+  ) => Promise<{ emailVerified: boolean; verificationSent: boolean }>;
+  resetPassword: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -92,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [visaCountries, setVisaCountries] = useState<VisaCountry[]>(STARTER_VISA_COUNTRIES);
   const [manualFlights, setManualFlights] = useState<ManualFlight[]>(STARTER_MANUAL_FLIGHTS);
   const [savedItems, setSavedItems] = useState<SavedItem[]>([]);
+  const [, setUserRevision] = useState(0);
   const syncInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
   const pendingSignUpNameRef = useRef<string | null>(null);
 
@@ -195,7 +202,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (auth.currentUser) {
       await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
       setFirebaseUser(auth.currentUser);
+      setUserRevision((v) => v + 1);
       await syncUser(auth.currentUser);
     }
   }, [syncUser]);
@@ -258,19 +267,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cleanName) {
           await updateProfile(cred.user, { displayName: cleanName });
         }
+        let verificationSent = false;
         try {
           await sendEmailVerification(cred.user);
+          verificationSent = true;
         } catch {
           // Non-fatal if verification email rate-limited
         }
         setFirebaseUser(cred.user);
+        setUserRevision((v) => v + 1);
         await syncUserStrict(cred.user, cleanName);
+        return { emailVerified: cred.user.emailVerified, verificationSent };
       } finally {
         pendingSignUpNameRef.current = null;
       }
     },
     [syncUserStrict],
   );
+
+  const resetPassword = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  }, []);
 
   const resendVerification = useCallback(async () => {
     if (auth.currentUser && !auth.currentUser.emailVerified) {
@@ -331,6 +348,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInWithGoogle,
         signInWithEmail,
         registerWithEmail,
+        resetPassword,
         resendVerification,
         signOut,
       }}

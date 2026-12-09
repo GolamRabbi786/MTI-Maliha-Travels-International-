@@ -43,6 +43,13 @@ import {
   updateOwnProfile,
 } from '../lib/firestoreService.ts';
 import type { Booking, Review, SavedTraveler } from '../lib/types.ts';
+import {
+  AnimatedCountryField,
+  AnimatedGenderSelector,
+  AnimatedSelectField,
+  FieldDatePicker,
+} from './AnimatedFormControls.tsx';
+import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
 import { InlineSpinner } from './BrandEmblems.tsx';
 import { PaymentLogo, type PaymentBrandId } from './PaymentLogos.tsx';
 import type { ProfileSection } from './TopNav.tsx';
@@ -346,8 +353,16 @@ export function ProfilePortal({
 
                   const ticketInfo = getCustomerTicketDisplay(b);
 
+                  const showAirlineVerify =
+                    b.bookingType === 'flight' &&
+                    (ticketInfo.isReady ||
+                      b.status === 'confirmed' ||
+                      b.status === 'checked_in' ||
+                      b.status === 'completed');
+
                   return (
-                    <div key={b.id} className="rounded-xl bg-white border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+                    <div key={b.id} className="rounded-xl bg-white border border-slate-200 p-5 flex flex-col gap-3.5 shadow-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-4">
                       <div className="flex items-start gap-3.5">
                         <div className="h-10 w-10 rounded-lg bg-[#00026E]/10 text-[#00026E] flex items-center justify-center shrink-0 mt-0.5">
                           <TypeIcon className="h-5 w-5" />
@@ -513,6 +528,10 @@ export function ProfilePortal({
                           </button>
                         )}
                       </div>
+                      </div>
+                      {showAirlineVerify && (
+                        <AirlineVerificationPanel booking={b} compact />
+                      )}
                     </div>
                   );
                 })}
@@ -729,52 +748,76 @@ export function ProfilePortal({
                     <form onSubmit={handleSaveProfile} className="space-y-4">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">First Name</label>
-                          <input type="text" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">First Name</label>
+                          <input type="text" value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold" />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Last Name</label>
-                          <input type="text" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Last Name</label>
+                          <input type="text" value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold" />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Date of Birth</label>
-                          <input type="date" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Date of Birth</label>
+                          <FieldDatePicker
+                            variant="dob"
+                            value={form.dob}
+                            onChange={(iso) => setForm({ ...form, dob: iso })}
+                            ariaLabel="Profile Date of Birth"
+                          />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">National ID</label>
-                          <input type="text" value={form.nid} onChange={(e) => setForm({ ...form, nid: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">National ID</label>
+                          <input type="text" value={form.nid} onChange={(e) => setForm({ ...form, nid: e.target.value })} className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-mono font-bold" />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Gender</label>
-                          <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
-                            <option>Male</option><option>Female</option><option>Other</option>
-                          </select>
+                          <label className="font-bold text-slate-700 block mb-1.5">Gender</label>
+                          <AnimatedGenderSelector
+                            value={form.gender}
+                            onChange={(val) => setForm({ ...form, gender: val })}
+                          />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Marital Status</label>
-                          <select value={form.maritalStatus} onChange={(e) => setForm({ ...form, maritalStatus: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2">
-                            <option>Single</option><option>Married</option>
-                          </select>
+                          <label className="font-bold text-slate-700 block mb-1.5">Marital Status</label>
+                          <AnimatedSelectField
+                            ariaLabel="Marital Status"
+                            value={form.maritalStatus}
+                            onChange={(val) => setForm({ ...form, maritalStatus: val })}
+                            align="right"
+                            options={[
+                              { value: 'Single', label: 'Single' },
+                              { value: 'Married', label: 'Married' },
+                            ]}
+                          />
                         </div>
                         <div className="sm:col-span-2">
-                          <label className="font-semibold text-slate-600 block mb-1">Present Address</label>
-                          <input type="text" value={form.presentAddress} onChange={(e) => setForm({ ...form, presentAddress: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Present Address</label>
+                          <input type="text" value={form.presentAddress} onChange={(e) => setForm({ ...form, presentAddress: e.target.value })} className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold" />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Passport Number</label>
-                          <input type="text" value={form.passportNumber} onChange={(e) => setForm({ ...form, passportNumber: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Passport Number</label>
+                          <input type="text" value={form.passportNumber} onChange={(e) => setForm({ ...form, passportNumber: e.target.value.toUpperCase() })} className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-mono font-bold uppercase" />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Passport Expiry Date</label>
-                          <input type="date" value={form.passportExpiry} onChange={(e) => setForm({ ...form, passportExpiry: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Passport Expiry Date</label>
+                          <FieldDatePicker
+                            variant="expiry"
+                            value={form.passportExpiry}
+                            onChange={(iso) => setForm({ ...form, passportExpiry: iso })}
+                            ariaLabel="Profile Passport Expiry Date"
+                            align="right"
+                          />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Emergency Contact</label>
-                          <input type="text" value={form.emergencyContact} onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Emergency Contact</label>
+                          <input type="text" value={form.emergencyContact} onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })} className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold" />
                         </div>
                         <div>
-                          <label className="font-semibold text-slate-600 block mb-1">Nationality</label>
-                          <input type="text" value={form.nationality} onChange={(e) => setForm({ ...form, nationality: e.target.value })} className="w-full rounded-lg border border-slate-200 px-3 py-2" />
+                          <label className="font-bold text-slate-700 block mb-1.5">Nationality</label>
+                          <AnimatedCountryField
+                            value={form.nationality}
+                            onChange={(country) => setForm({ ...form, nationality: country })}
+                            ariaLabel="Profile Nationality"
+                            align="right"
+                          />
                         </div>
                       </div>
                       <div className="flex justify-end gap-2">
@@ -842,18 +885,21 @@ export function ProfilePortal({
                   <form onSubmit={handleAddTraveler} className="rounded-xl bg-[#F5F7FA] p-4 space-y-3 border border-slate-200">
                     <p className="text-xs font-extrabold text-[#00026E] flex items-center gap-1"><Plus className="h-3.5 w-3.5" /> Add Traveler</p>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
-                      <select
+                      <AnimatedSelectField
+                        ariaLabel="Traveler Title"
                         value={newTraveler.title}
-                        onChange={(e) => setNewTraveler({ ...newTraveler, title: e.target.value as 'MR.' | 'MS.' | 'MRS.' })}
-                        className="rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
-                      >
-                        <option>MR.</option><option>MS.</option><option>MRS.</option>
-                      </select>
-                      <input type="text" required placeholder="First Name" value={newTraveler.firstName} onChange={(e) => setNewTraveler({ ...newTraveler, firstName: e.target.value })} className="rounded-lg border border-slate-200 px-3 py-2 bg-white" />
-                      <input type="text" required placeholder="Last Name" value={newTraveler.lastName} onChange={(e) => setNewTraveler({ ...newTraveler, lastName: e.target.value })} className="rounded-lg border border-slate-200 px-3 py-2 bg-white" />
-                      <input type="text" placeholder="Passport #" value={newTraveler.passportNumber} onChange={(e) => setNewTraveler({ ...newTraveler, passportNumber: e.target.value })} className="rounded-lg border border-slate-200 px-3 py-2 bg-white" />
+                        onChange={(val) => setNewTraveler({ ...newTraveler, title: val as 'MR.' | 'MS.' | 'MRS.' })}
+                        options={[
+                          { value: 'MR.', label: 'MR.' },
+                          { value: 'MS.', label: 'MS.' },
+                          { value: 'MRS.', label: 'MRS.' },
+                        ]}
+                      />
+                      <input type="text" required placeholder="First Name" value={newTraveler.firstName} onChange={(e) => setNewTraveler({ ...newTraveler, firstName: e.target.value })} className="mti-field-box min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold" />
+                      <input type="text" required placeholder="Last Name" value={newTraveler.lastName} onChange={(e) => setNewTraveler({ ...newTraveler, lastName: e.target.value })} className="mti-field-box min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-semibold" />
+                      <input type="text" placeholder="Passport #" value={newTraveler.passportNumber} onChange={(e) => setNewTraveler({ ...newTraveler, passportNumber: e.target.value.toUpperCase() })} className="mti-field-box min-h-[42px] rounded-xl border border-slate-200 px-3 py-2 bg-white font-mono font-bold uppercase" />
                     </div>
-                    <button type="submit" className="rounded-lg bg-[#00026E] px-4 py-2 text-xs font-bold text-white cursor-pointer">
+                    <button type="submit" className="rounded-xl bg-[#00026E] hover:bg-[#0B177C] px-5 py-2 text-xs font-extrabold text-white cursor-pointer">
                       Save Traveler
                     </button>
                   </form>
@@ -987,6 +1033,19 @@ export function ProfilePortal({
                     </p>
                   )}
                 </div>
+              )}
+
+              {(invoiceBooking.bookingType === 'flight' || modalTicket.isReady) && (
+                <AirlineVerificationPanel
+                  booking={invoiceBooking}
+                  onDownloadPdf={(withPrice) =>
+                    void downloadETicketPdf(invoiceBooking, settings, {
+                      withPrice,
+                      displayCurrency: currency,
+                      exchangeRateBdt: settings.exchangeRateBdt || 120,
+                    })
+                  }
+                />
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

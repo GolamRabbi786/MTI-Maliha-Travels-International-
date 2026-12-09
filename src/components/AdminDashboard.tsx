@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
   Briefcase,
   CheckCircle2,
   ChevronDown,
@@ -9,17 +10,21 @@ import {
   Database,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileCheck2,
   FileText,
   Globe,
+  Globe2,
   Image as ImageIcon,
   Inbox,
   Map as MapIcon,
   Plane,
   Plus,
   Printer,
+  Receipt,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   Settings,
@@ -30,8 +35,10 @@ import {
   Ticket,
   Trash2,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
+import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
 import { MTILogo } from './TopNav.tsx';
 import { AirlineLogo, CountryFlag } from './AirlineLogo.tsx';
 import {
@@ -42,7 +49,8 @@ import {
   type MotionMode,
 } from './BrandEmblems.tsx';
 import { PaymentLogo } from './PaymentLogos.tsx';
-import { PAYMENT_METHODS } from './PaymentGatewayView.tsx';
+import { CARD_NETWORK_OPTIONS, PAYMENT_METHODS } from './PaymentGatewayView.tsx';
+import { resolveAirlineOfficialLinks } from '../lib/airlineLinks.ts';
 import { AirlineCombobox, FlightLocationCombobox } from './SearchControls.tsx';
 import {
   ensureGlobalAirportsLoaded,
@@ -57,10 +65,13 @@ import { buildGdsClassesForFlight } from '../lib/travelNormalizers.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import {
   computeAdminMetrics,
+  computePaymentLedgerSummary,
   DEFAULT_BUSINESS_SETTINGS,
+  extractPaymentTransactionRef,
   filterAndPaginate,
   formatUserFacingError,
   generateBookingRef,
+  resolvePaymentBrandKey,
   validateBookingInput,
   validateManualFlightInput,
   validatePackageInput,
@@ -124,6 +135,7 @@ import type {
 type AdminTab =
   | 'overview'
   | 'bookings'
+  | 'payments'
   | 'flights'
   | 'packages'
   | 'promotions'
@@ -190,6 +202,11 @@ export function AdminDashboard() {
   const [bkTicketDelivery, setBkTicketDelivery] = useState<string>('all');
   const [bkPage, setBkPage] = useState(1);
 
+  const [paySearch, setPaySearch] = useState('');
+  const [payStatusFilter, setPayStatusFilter] = useState<'all' | 'paid' | 'unpaid' | 'refunded'>('all');
+  const [payChannelFilter, setPayChannelFilter] = useState<string>('all');
+  const [payPage, setPayPage] = useState(1);
+
   const [fltSearch, setFltSearch] = useState('');
   const [fltScope, setFltScope] = useState<'all' | FlightScope>('all');
   const [fltAirline, setFltAirline] = useState('all');
@@ -250,6 +267,8 @@ export function AdminDashboard() {
     ticketDeliveryStatus: 'delivered' as NonNullable<Booking['ticketDeliveryStatus']>,
     status: 'confirmed' as BookingStatus,
     paymentStatus: 'paid' as Booking['paymentStatus'],
+    airlineManageUrl: '',
+    airlineTicketUrl: '',
     notes: '',
   });
   const [ticketBooking, setTicketBooking] = useState<Booking | null>(null);
@@ -410,6 +429,47 @@ export function AdminDashboard() {
   const metrics = useMemo(
     () => computeAdminMetrics(bookings, users, packages),
     [bookings, users, packages],
+  );
+
+  const paymentSummary = useMemo(
+    () => computePaymentLedgerSummary(bookings),
+    [bookings],
+  );
+
+  const pagedPayments = useMemo(
+    () =>
+      filterAndPaginate({
+        items: bookings,
+        search: paySearch,
+        searchFields: (b) => [
+          b.bookingRef,
+          b.customerName,
+          b.customerEmail,
+          b.paymentMethod ?? '',
+          b.promoCode ?? '',
+          extractPaymentTransactionRef(b.notes),
+          b.notes ?? '',
+        ],
+        filterFn: (b) => {
+          const matchesStatus = payStatusFilter === 'all' || b.paymentStatus === payStatusFilter;
+          if (!matchesStatus) return false;
+          if (payChannelFilter === 'all') return true;
+          const brand = resolvePaymentBrandKey(b.paymentMethod);
+          if (payChannelFilter === 'card') {
+            return ['visa', 'mastercard', 'amex', 'nexus', 'other', 'card'].includes(brand);
+          }
+          if (payChannelFilter === 'bank') {
+            return ['npsb', 'netbanking', 'brac', 'ebl'].includes(brand);
+          }
+          if (payChannelFilter === 'other_mfs') {
+            return ['rocket', 'upay', 'tap'].includes(brand);
+          }
+          return brand === payChannelFilter;
+        },
+        page: payPage,
+        pageSize: 10,
+      }),
+    [bookings, paySearch, payStatusFilter, payChannelFilter, payPage],
   );
 
   const pagedBookings = useMemo(
@@ -669,6 +729,62 @@ export function AdminDashboard() {
     setNotice(`Exported ${bookings.length} booking records to CSV.`);
   };
 
+  const handleExportPaymentsCsv = () => {
+    const header = [
+      'BookingRef',
+      'Date',
+      'CustomerName',
+      'CustomerEmail',
+      'ServiceType',
+      'PaymentMethod',
+      'TransactionRef',
+      'PaymentStatus',
+      'BaseUSD',
+      'MarkupUSD',
+      'TaxUSD',
+      'PromoCode',
+      'DiscountUSD',
+      'TotalUSD',
+      'Currency',
+    ];
+    const escapeCsv = (val: unknown) => {
+      const str = String(val ?? '').replace(/"/g, '""');
+      return `"${str}"`;
+    };
+    const rows = bookings.map((b) =>
+      [
+        b.bookingRef,
+        b.updatedAt || b.createdAt || b.checkInDate,
+        b.customerName,
+        b.customerEmail,
+        b.bookingType,
+        b.paymentMethod ?? 'Unassigned',
+        extractPaymentTransactionRef(b.notes) || '',
+        b.paymentStatus,
+        b.baseAmount ?? 0,
+        b.markupAmount ?? 0,
+        b.taxAmount ?? 0,
+        b.promoCode ?? '',
+        b.discountAmount ?? 0,
+        b.totalAmount ?? 0,
+        b.currency || 'USD',
+      ]
+        .map(escapeCsv)
+        .join(','),
+    );
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mti-payments-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${bookings.length} payment ledger entries to CSV.`);
+  };
+
   const openDeliveryModal = (b: Booking) => {
     setDeliveringBooking(b);
     setDeliveryForm({
@@ -681,6 +797,8 @@ export function AdminDashboard() {
           : 'delivered',
       status: b.status === 'pending' ? 'confirmed' : b.status,
       paymentStatus: b.paymentStatus,
+      airlineManageUrl: b.airlineManageUrl || '',
+      airlineTicketUrl: b.airlineTicketUrl || '',
       notes: b.notes || '',
     });
   };
@@ -709,6 +827,8 @@ export function AdminDashboard() {
         externalRef: combinedRef,
         status: deliveryForm.status,
         paymentStatus: deliveryForm.paymentStatus,
+        airlineManageUrl: deliveryForm.airlineManageUrl.trim(),
+        airlineTicketUrl: deliveryForm.airlineTicketUrl.trim(),
         notes: deliveryForm.notes,
       });
       const bkRef = deliveringBooking.bookingRef;
@@ -763,6 +883,8 @@ export function AdminDashboard() {
         ticketNumber: tktNum,
         ticketDeliveryStatus: deliverySts,
         ticketDeliveredAt: deliveredAt,
+        airlineManageUrl: (editingBooking.airlineManageUrl ?? '').trim(),
+        airlineTicketUrl: (editingBooking.airlineTicketUrl ?? '').trim(),
         promoCode: editingBooking.promoCode ?? '',
         paymentMethod: editingBooking.paymentMethod ?? '',
         addonsSummary: editingBooking.addonsSummary ?? '',
@@ -991,6 +1113,7 @@ export function AdminDashboard() {
   const tabs: { id: AdminTab; label: string; icon: typeof Activity }[] = [
     { id: 'overview', label: 'Overview', icon: Activity },
     { id: 'bookings', label: `Bookings (${bookings.length})`, icon: Briefcase },
+    { id: 'payments', label: `Payments & Ledger (${bookings.length})`, icon: Receipt },
     { id: 'flights', label: `Flight Inventory (${manualFlights.length})`, icon: Plane },
     { id: 'packages', label: `Tours & Packages (${packages.length})`, icon: MapIcon },
     { id: 'promotions', label: `Deals & Coupons (${promotions.length})`, icon: Tag },
@@ -1115,12 +1238,12 @@ export function AdminDashboard() {
 
         {/* TAB 1: OVERVIEW */}
         {tab === 'overview' && (
-          <div className="space-y-5">
+          <div className="mti-panel-enter space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <button
                 type="button"
                 onClick={() => setTab('bookings')}
-                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
+                className="mti-feature-card mti-stagger-1 text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Gross Bookings</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(metrics.totalRevenue)}</p>
@@ -1129,14 +1252,14 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => {
-                  setBkStatus('pending');
-                  setTab('bookings');
+                  setPayStatusFilter('paid');
+                  setTab('payments');
                 }}
-                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
+                className="mti-feature-card mti-stagger-2 text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
-                <span className="text-xs font-bold text-slate-400">Confirmed &amp; Pending</span>
-                <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(metrics.paidRevenue)}</p>
-                <span className="text-[11px] text-slate-500">{metrics.confirmedCount} active · {metrics.pendingCount} pending review</span>
+                <span className="text-xs font-bold text-slate-400">Settled Paid Volume</span>
+                <p className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">{formatPrice(paymentSummary.paidRevenue)}</p>
+                <span className="text-[11px] text-slate-500">{paymentSummary.paidCount} paid · {paymentSummary.unpaidCount} due ({formatPrice(paymentSummary.unpaidDue)})</span>
               </button>
               <button
                 type="button"
@@ -1144,7 +1267,7 @@ export function AdminDashboard() {
                   setInqStatus('new');
                   setTab('inquiries');
                 }}
-                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
+                className="mti-feature-card mti-stagger-3 text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Platform Markup &amp; Leads</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(metrics.markupRevenue)}</p>
@@ -1153,7 +1276,7 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setTab('settings')}
-                className="mti-card-interactive text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
+                className="mti-feature-card mti-stagger-4 text-left rounded-xl bg-white border border-slate-200 p-5 cursor-pointer"
               >
                 <span className="text-xs font-bold text-slate-400">Storefront &amp; Users</span>
                 <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{metrics.activeUsersCount} Users</p>
@@ -1166,7 +1289,17 @@ export function AdminDashboard() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Revenue by Service Type Bar Chart */}
               <div className="lg:col-span-7 rounded-xl bg-white border border-slate-200 p-5">
-                <h2 className="text-sm font-extrabold text-[#00026E] mb-4">Revenue Breakdown by Service</h2>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <h2 className="text-sm font-extrabold text-[#00026E]">Revenue Breakdown by Service</h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab('payments')}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#00026E] hover:underline cursor-pointer"
+                  >
+                    <span>Open Payments Ledger</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
                 <div className="h-48 flex items-end justify-between gap-4 border-b border-slate-200 pb-2 px-2">
                   {(
                     [
@@ -1181,7 +1314,9 @@ export function AdminDashboard() {
                     return (
                       <div key={label} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
                         <span className="text-[10px] font-bold text-[#00026E] tabular-nums">{formatPrice(val)}</span>
-                        <div className="w-full max-w-[44px] rounded-t-md bg-[#00026E]" style={{ height: `${hPct}%` }} />
+                        <div className="w-full max-w-[44px] h-full flex items-end">
+                          <div className="mti-bar-grow w-full rounded-t-md bg-[#00026E]" style={{ height: `${hPct}%` }} />
+                        </div>
                         <span className="text-xs font-bold text-slate-600">{label}</span>
                       </div>
                     );
@@ -1234,6 +1369,22 @@ export function AdminDashboard() {
                         : 'Ready to Verify'}
                     </span>
                   </div>
+                  <div className="rounded-lg bg-blue-50/60 border border-blue-100 p-3 flex justify-between items-center">
+                    <div>
+                      <strong className="text-[#00026E] block">Checkout Gateways Active</strong>
+                      <span className="text-slate-500">
+                        {(settings.enabledPaymentMethods ?? DEFAULT_BUSINESS_SETTINGS.enabledPaymentMethods ?? []).length} channels ·{' '}
+                        {(settings.enabledCardNetworks ?? DEFAULT_BUSINESS_SETTINGS.enabledCardNetworks ?? []).length} card networks
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab('settings')}
+                      className="rounded-md bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-[#00026E] hover:bg-slate-50 cursor-pointer"
+                    >
+                      Configure
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1242,7 +1393,7 @@ export function AdminDashboard() {
 
         {/* TAB 2: BOOKINGS */}
         {tab === 'bookings' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
@@ -1444,6 +1595,11 @@ export function AdminDashboard() {
                         >
                           {deliveryState === 'delivered' ? 'Ticket Delivered' : deliveryState === 'issued' ? 'PNR Issued' : 'Ticket Pending'}
                         </span>
+                        {(b.airlineManageUrl || b.airlineTicketUrl) && (
+                          <span className="inline-block ml-1 mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-extrabold uppercase">
+                            Carrier Links
+                          </span>
+                        )}
                       </td>
                       <td className="p-2.5 align-top">
                         <p className="font-bold text-slate-900">{b.customerName}</p>
@@ -1475,7 +1631,7 @@ export function AdminDashboard() {
                           <option value="cancelled">cancelled</option>
                         </select>
                       </td>
-                      <td className="p-2.5 align-top">
+                      <td className="p-2.5 align-top space-y-1.5">
                         <select
                           value={b.paymentStatus}
                           onChange={(e) =>
@@ -1489,6 +1645,24 @@ export function AdminDashboard() {
                           <option value="paid">paid</option>
                           <option value="refunded">refunded</option>
                         </select>
+                        <div className="flex items-center gap-1.5">
+                          <PaymentLogo id={resolvePaymentBrandKey(b.paymentMethod)} size="sm" />
+                        </div>
+                        {b.paymentMethod && (
+                          <span className="block text-[10px] font-semibold text-slate-600 max-w-[140px] truncate" title={b.paymentMethod}>
+                            {b.paymentMethod}
+                          </span>
+                        )}
+                        {extractPaymentTransactionRef(b.notes) && (
+                          <span className="block text-[10px] font-mono text-emerald-700 font-bold">
+                            {extractPaymentTransactionRef(b.notes)}
+                          </span>
+                        )}
+                        {b.promoCode && (
+                          <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-900 uppercase">
+                            Promo: {b.promoCode}
+                          </span>
+                        )}
                       </td>
                       <td className="p-2.5 text-right space-x-2 whitespace-nowrap align-top">
                         <button
@@ -1585,6 +1759,300 @@ export function AdminDashboard() {
               <div className="flex gap-1.5">
                 <button type="button" disabled={pagedBookings.currentPage <= 1} onClick={() => setBkPage((p) => p - 1)} className="rounded border px-2.5 py-1 disabled:opacity-40 cursor-pointer">Prev</button>
                 <button type="button" disabled={pagedBookings.currentPage >= pagedBookings.totalPages} onClick={() => setBkPage((p) => p + 1)} className="rounded border px-2.5 py-1 disabled:opacity-40 cursor-pointer">Next</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2C: PAYMENTS, TRANSACTIONS LEDGER & GATEWAY RECONCILIATION */}
+        {tab === 'payments' && (
+          <div className="mti-panel-enter space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <button
+                type="button"
+                onClick={() => { setPayStatusFilter('paid'); setPayPage(1); }}
+                className={`mti-feature-card mti-stagger-1 text-left rounded-xl bg-white border p-5 cursor-pointer ${
+                  payStatusFilter === 'paid' ? 'border-[#00026E] ring-2 ring-[#00026E]/10' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-400">Settled Revenue</span>
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">{formatPrice(paymentSummary.paidRevenue)}</p>
+                <span className="text-[11px] text-slate-500">{paymentSummary.paidCount} paid settlements</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPayStatusFilter('unpaid'); setPayPage(1); }}
+                className={`mti-feature-card mti-stagger-2 text-left rounded-xl bg-white border p-5 cursor-pointer ${
+                  payStatusFilter === 'unpaid' ? 'border-[#00026E] ring-2 ring-[#00026E]/10' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-400">Pending Receivables</span>
+                  <Wallet className="h-4 w-4 text-amber-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">{formatPrice(paymentSummary.unpaidDue)}</p>
+                <span className="text-[11px] text-slate-500">{paymentSummary.unpaidCount} awaiting payment</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPayStatusFilter('refunded'); setPayPage(1); }}
+                className={`mti-feature-card mti-stagger-3 text-left rounded-xl bg-white border p-5 cursor-pointer ${
+                  payStatusFilter === 'refunded' ? 'border-[#00026E] ring-2 ring-[#00026E]/10' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-400">Refunded Volume</span>
+                  <RotateCcw className="h-4 w-4 text-rose-600" />
+                </div>
+                <p className="text-2xl font-extrabold text-rose-700 mt-1 tabular-nums">{formatPrice(paymentSummary.refundedAmount)}</p>
+                <span className="text-[11px] text-slate-500">{paymentSummary.refundedCount} refunded orders</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPayStatusFilter('all'); setPayPage(1); }}
+                className={`mti-feature-card mti-stagger-4 text-left rounded-xl bg-white border p-5 cursor-pointer ${
+                  payStatusFilter === 'all' ? 'border-[#00026E] ring-2 ring-[#00026E]/10' : 'border-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-400">Promo Savings Granted</span>
+                  <Tag className="h-4 w-4 text-[#00026E]" />
+                </div>
+                <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{formatPrice(paymentSummary.totalDiscountsSaved)}</p>
+                <span className="text-[11px] text-slate-500">{paymentSummary.totalTransactions} total ledger records</span>
+              </button>
+            </div>
+
+            {/* Channel Analytics & Quick Gateway Control */}
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#00026E]">Payment Channel Performance &amp; Gateway Controls</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Real-time settlement distribution across Cards, bKash, Nagad, Bank/NPSB, and 0% EMI.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleExportPaymentsCsv}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-[#00026E] cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Export Payments CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('settings')}
+                    className="mti-cta-sheen inline-flex items-center gap-1.5 rounded-lg bg-[#00026E] hover:bg-[#0B1D8F] px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer"
+                  >
+                    <CreditCard className="h-3.5 w-3.5 text-[#FCCD03]" /> Configure Gateways &amp; Card Networks
+                  </button>
+                </div>
+              </div>
+
+              {paymentSummary.channelBreakdown.length === 0 ? (
+                <p className="text-xs text-slate-500 py-2">No payment records recorded yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {paymentSummary.channelBreakdown.map((ch) => {
+                    const sharePct = paymentSummary.paidRevenue > 0
+                      ? Math.min(100, Math.max(8, Math.round((ch.amount / paymentSummary.paidRevenue) * 100)))
+                      : 12;
+                    return (
+                      <div key={ch.channel} className="rounded-xl bg-[#F5F7FA] border border-slate-200 p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <PaymentLogo id={ch.brandKey} size="sm" />
+                            <div className="min-w-0">
+                              <strong className="text-xs font-extrabold text-[#00026E] block truncate">{ch.channel}</strong>
+                              <span className="text-[10px] text-slate-500">{ch.count} transaction{ch.count === 1 ? '' : 's'}</span>
+                            </div>
+                          </div>
+                          <span className="text-xs font-extrabold text-[#00026E] tabular-nums">{formatPrice(ch.amount)}</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className="mti-step-fill h-full rounded-full bg-gradient-to-r from-[#00026E] to-blue-600"
+                            style={{ width: `${sharePct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Searchable Ledger Table */}
+            <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={paySearch}
+                      onChange={(e) => { setPaySearch(e.target.value); setPayPage(1); }}
+                      placeholder="Search TrxID, ref, method, promo, traveler..."
+                      className="mti-search-box rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-1.5 text-xs w-64"
+                    />
+                  </div>
+                  <select
+                    value={payStatusFilter}
+                    onChange={(e) => { setPayStatusFilter(e.target.value as 'all' | 'paid' | 'unpaid' | 'refunded'); setPayPage(1); }}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
+                  >
+                    <option value="all">All Payment Statuses</option>
+                    <option value="paid">Paid</option>
+                    <option value="unpaid">Unpaid</option>
+                    <option value="refunded">Refunded</option>
+                  </select>
+                  <select
+                    value={payChannelFilter}
+                    onChange={(e) => { setPayChannelFilter(e.target.value); setPayPage(1); }}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
+                  >
+                    <option value="all">All Channels</option>
+                    <option value="card">Cards (VISA / MC / AMEX / Any Card)</option>
+                    <option value="bkash">bKash</option>
+                    <option value="nagad">Nagad</option>
+                    <option value="other_mfs">Other MFS (Rocket / Upay / Tap)</option>
+                    <option value="bank">Bank / NPSB / Net Banking</option>
+                    <option value="emi">0% EMI</option>
+                  </select>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {pagedPayments.totalItems} matching transaction{pagedPayments.totalItems === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#F5F7FA] text-slate-500">
+                    <tr>
+                      <th className="p-2.5">Ref &amp; Date</th>
+                      <th className="p-2.5">Traveler</th>
+                      <th className="p-2.5">Gateway &amp; Trx Reference</th>
+                      <th className="p-2.5">Fare &amp; Promo</th>
+                      <th className="p-2.5">Settlement</th>
+                      <th className="p-2.5 text-right">Ledger Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pagedPayments.items.map((b) => {
+                      const brandKey = resolvePaymentBrandKey(b.paymentMethod);
+                      const trxRef = extractPaymentTransactionRef(b.notes);
+                      return (
+                        <tr key={b.id}>
+                          <td className="p-2.5 align-top">
+                            <span className="font-mono font-bold text-[#00026E] block">{b.bookingRef}</span>
+                            <span className="text-[10px] text-slate-500 block mt-0.5">{b.checkInDate}</span>
+                            <span className="text-[10px] uppercase font-bold text-slate-400">{b.bookingType}</span>
+                          </td>
+                          <td className="p-2.5 align-top">
+                            <p className="font-bold text-slate-900">{b.customerName}</p>
+                            <p className="text-[11px] text-slate-500">{b.customerEmail}</p>
+                          </td>
+                          <td className="p-2.5 align-top">
+                            <div className="flex items-center gap-2">
+                              <PaymentLogo id={brandKey} size="sm" />
+                              <div>
+                                <p className="font-bold text-[#00026E]">{b.paymentMethod || 'Pending Selection'}</p>
+                                {trxRef && <p className="font-mono text-[10px] font-bold text-emerald-700">{trxRef}</p>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="p-2.5 align-top tabular-nums">
+                            <p className="font-extrabold text-[#00026E]">{formatPrice(b.totalAmount, b.currency)}</p>
+                            <p className="text-[10px] text-slate-500">
+                              Base {formatPrice(b.baseAmount, b.currency)} · Tax {formatPrice(b.taxAmount, b.currency)}
+                            </p>
+                            {(b.discountAmount ?? 0) > 0 && (
+                              <p className="text-[10px] font-bold text-emerald-700">
+                                -{formatPrice(b.discountAmount ?? 0, b.currency)} {b.promoCode ? `(${b.promoCode})` : ''}
+                              </p>
+                            )}
+                          </td>
+                          <td className="p-2.5 align-top">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded font-extrabold uppercase text-[10px] ${
+                                b.paymentStatus === 'paid'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : b.paymentStatus === 'refunded'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {b.paymentStatus}
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-right space-x-2 whitespace-nowrap align-top">
+                            {b.paymentStatus === 'unpaid' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void updateBookingAdmin(b.id, {
+                                    paymentStatus: 'paid',
+                                    status: b.status === 'pending' ? 'confirmed' : b.status,
+                                  })
+                                    .then(() => {
+                                      setNotice(`Marked ${b.bookingRef} as Paid & Confirmed.`);
+                                      return loadAll();
+                                    })
+                                    .catch((err) => setError(formatUserFacingError(err, 'Failed to mark booking paid.')))
+                                }
+                                className="rounded bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                              >
+                                Mark Paid
+                              </button>
+                            )}
+                            {b.paymentStatus === 'paid' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void updateBookingAdmin(b.id, { paymentStatus: 'refunded' })
+                                    .then(() => {
+                                      setNotice(`Marked ${b.bookingRef} as Refunded.`);
+                                      return loadAll();
+                                    })
+                                    .catch((err) => setError(formatUserFacingError(err, 'Failed to refund booking.')))
+                                }
+                                className="rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2 py-1 text-[11px] font-bold cursor-pointer"
+                              >
+                                Refund
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingBooking({ ...b })}
+                              className="text-blue-700 font-bold hover:underline cursor-pointer inline-flex items-center gap-0.5"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTicketBooking(b)}
+                              className="text-slate-700 font-bold hover:underline cursor-pointer inline-flex items-center gap-0.5"
+                            >
+                              <Printer className="h-3.5 w-3.5" /> Receipt
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-slate-500 pt-2">
+                <span>Showing page {pagedPayments.currentPage} of {pagedPayments.totalPages} ({pagedPayments.totalItems} total)</span>
+                <div className="flex gap-1.5">
+                  <button type="button" disabled={pagedPayments.currentPage <= 1} onClick={() => setPayPage((p) => p - 1)} className="rounded border px-2.5 py-1 disabled:opacity-40 cursor-pointer">Prev</button>
+                  <button type="button" disabled={pagedPayments.currentPage >= pagedPayments.totalPages} onClick={() => setPayPage((p) => p + 1)} className="rounded border px-2.5 py-1 disabled:opacity-40 cursor-pointer">Next</button>
+                </div>
               </div>
             </div>
           </div>
@@ -3577,6 +4045,54 @@ export function AdminDashboard() {
                     );
                   })}
                 </div>
+                <div className="rounded-xl border border-slate-200 bg-[#F5F7FA] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-extrabold text-[#00026E]">Accepted Card Networks (Card &amp; 0% EMI Checkout)</h3>
+                      <p className="text-[10px] text-slate-500">
+                        Allow Visa, Mastercard, American Express, DBBL Nexus, or Any Bank / International Card at checkout.
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-bold text-[#00026E]">
+                      {(settingsDraft.enabledCardNetworks ?? DEFAULT_BUSINESS_SETTINGS.enabledCardNetworks ?? []).length} / {CARD_NETWORK_OPTIONS.length} Enabled
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {CARD_NETWORK_OPTIONS.map((cn) => {
+                      const currentCards =
+                        settingsDraft.enabledCardNetworks ??
+                        DEFAULT_BUSINESS_SETTINGS.enabledCardNetworks ??
+                        [];
+                      const checked = currentCards.includes(cn.id);
+                      return (
+                        <label
+                          key={cn.id}
+                          className={`flex items-center gap-2 rounded-xl border p-2 cursor-pointer transition-colors ${
+                            checked
+                              ? 'border-[#00026E] bg-white shadow-xs'
+                              : 'border-slate-200 bg-slate-100/70 opacity-70'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? Array.from(new Set([...currentCards, cn.id]))
+                                : currentCards.filter((id) => id !== cn.id);
+                              setSettingsDraft({
+                                ...settingsDraft,
+                                enabledCardNetworks: next.length > 0 ? next : [cn.id],
+                              });
+                            }}
+                          />
+                          <PaymentLogo id={cn.id} size="sm" />
+                          <span className="text-[11px] font-bold text-[#00026E] truncate">{cn.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Checkout Payment Gateway Note</label>
                   <input
@@ -3771,13 +4287,22 @@ export function AdminDashboard() {
                       Array.from({ length: len }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
                     const randDigits = (len: number) =>
                       Array.from({ length: len }, () => Math.floor(Math.random() * 10)).join('');
+                    const nextAirPnr = deliveryForm.airlinePnr || randCode(6);
+                    const nextTicket = deliveryForm.ticketNumber || `176-${randDigits(10)}`;
+                    const resolved = resolveAirlineOfficialLinks({
+                      ...deliveringBooking,
+                      airlinePnr: nextAirPnr,
+                      ticketNumber: nextTicket,
+                    });
                     setDeliveryForm((prev) => ({
                       ...prev,
                       reservationPnr: prev.reservationPnr || randCode(6),
-                      airlinePnr: prev.airlinePnr || randCode(6),
-                      ticketNumber: prev.ticketNumber || `176-${randDigits(10)}`,
+                      airlinePnr: nextAirPnr,
+                      ticketNumber: nextTicket,
                       ticketDeliveryStatus: 'delivered',
                       status: 'confirmed',
+                      airlineManageUrl: prev.airlineManageUrl || resolved.manageBookingUrl,
+                      airlineTicketUrl: prev.airlineTicketUrl || resolved.ticketReceiptUrl,
                     }));
                   }}
                   className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-[#00026E] cursor-pointer"
@@ -3861,6 +4386,68 @@ export function AdminDashboard() {
                     <option value="paid">paid</option>
                     <option value="refunded">refunded</option>
                   </select>
+                </div>
+                <div className="sm:col-span-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00026E]">
+                      <Globe2 className="h-3.5 w-3.5 text-blue-700" /> Official Airline PNR Check &amp; E-Ticket PDF Links
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const resolved = resolveAirlineOfficialLinks({
+                          ...deliveringBooking,
+                          reservationPnr: deliveryForm.reservationPnr || deliveringBooking.reservationPnr,
+                          airlinePnr: deliveryForm.airlinePnr || deliveringBooking.airlinePnr,
+                          ticketNumber: deliveryForm.ticketNumber || deliveringBooking.ticketNumber,
+                        });
+                        setDeliveryForm((prev) => ({
+                          ...prev,
+                          airlineManageUrl: resolved.manageBookingUrl,
+                          airlineTicketUrl: resolved.ticketReceiptUrl,
+                        }));
+                      }}
+                      className="rounded-lg bg-[#00026E] text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+                    >
+                      Auto-Fill Official Carrier Links
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-600">Official PNR Check URL</label>
+                        {deliveryForm.airlineManageUrl && (
+                          <a href={deliveryForm.airlineManageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline">
+                            Test <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={deliveryForm.airlineManageUrl}
+                        onChange={(e) => setDeliveryForm({ ...deliveryForm, airlineManageUrl: e.target.value })}
+                        placeholder="https://airline.com/manage-booking"
+                        className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-600">Airline E-Ticket / PDF Link</label>
+                        {deliveryForm.airlineTicketUrl && (
+                          <a href={deliveryForm.airlineTicketUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline">
+                            Test <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={deliveryForm.airlineTicketUrl}
+                        onChange={(e) => setDeliveryForm({ ...deliveryForm, airlineTicketUrl: e.target.value })}
+                        placeholder="https://airline.com/e-ticket-receipt"
+                        className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
                 </div>
                 <div className="sm:col-span-3">
                   <label className="block font-semibold text-slate-600 mb-1">Delivery Remarks / Check-in Instructions</label>
@@ -4013,7 +4600,68 @@ export function AdminDashboard() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Method</label>
-                  <input value={editingBooking.paymentMethod || ''} onChange={(e) => setEditingBooking({ ...editingBooking, paymentMethod: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5" />
+                  <input value={editingBooking.paymentMethod || ''} onChange={(e) => setEditingBooking({ ...editingBooking, paymentMethod: e.target.value })} placeholder="e.g. bKash, Cards (Visa)" className="w-full rounded border border-slate-200 px-2.5 py-1.5" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Promo Code</label>
+                  <input value={editingBooking.promoCode || ''} onChange={(e) => setEditingBooking({ ...editingBooking, promoCode: e.target.value.toUpperCase() })} placeholder="e.g. MTI10" className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono uppercase" />
+                </div>
+                <div className="sm:col-span-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00026E]">
+                      <Globe2 className="h-3.5 w-3.5 text-blue-700" /> Official Airline PNR Check &amp; E-Ticket PDF Links
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const resolved = resolveAirlineOfficialLinks(editingBooking);
+                        setEditingBooking({
+                          ...editingBooking,
+                          airlineManageUrl: resolved.manageBookingUrl,
+                          airlineTicketUrl: resolved.ticketReceiptUrl,
+                        });
+                      }}
+                      className="rounded-lg bg-[#00026E] text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+                    >
+                      Auto-Fill Official Carrier Links
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-600">Official PNR Check URL</label>
+                        {editingBooking.airlineManageUrl && (
+                          <a href={editingBooking.airlineManageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline">
+                            Test <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={editingBooking.airlineManageUrl || ''}
+                        onChange={(e) => setEditingBooking({ ...editingBooking, airlineManageUrl: e.target.value })}
+                        placeholder="https://airline.com/manage-booking"
+                        className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-600">Airline E-Ticket / PDF Link</label>
+                        {editingBooking.airlineTicketUrl && (
+                          <a href={editingBooking.airlineTicketUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline">
+                            Test <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={editingBooking.airlineTicketUrl || ''}
+                        onChange={(e) => setEditingBooking({ ...editingBooking, airlineTicketUrl: e.target.value })}
+                        placeholder="https://airline.com/e-ticket-receipt"
+                        className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
                 </div>
                 <div className="sm:col-span-3">
                   <label className="block font-semibold text-slate-600 mb-1">Admin / Ticket Notes</label>
@@ -4059,6 +4707,8 @@ export function AdminDashboard() {
                   <strong className="font-mono text-sm text-emerald-700">{ticketBooking.ticketNumber || 'Awaiting Issuance'}</strong>
                 </div>
               </div>
+
+              <AirlineVerificationPanel booking={ticketBooking} forceShowUnmasked compact />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#F5F7FA] rounded-xl p-4">
                 <div className="space-y-1">

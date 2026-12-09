@@ -12,6 +12,8 @@ import { FlightCheckoutView, FlightResultsView } from './components/FlightViews.
 import { GiftCardView } from './components/GiftCardView.tsx';
 import { HomeStorefront, type FlightSearchParams, type HotelSearchParams } from './components/HomeStorefront.tsx';
 import { HotelCheckoutView, HotelDetailsView, HotelResultsView } from './components/HotelViews.tsx';
+import { MyTripsPortal } from './components/MyTripsPortal.tsx';
+import { PaymentHistoryPortal } from './components/PaymentHistoryPortal.tsx';
 import { ProfilePortal } from './components/ProfilePortal.tsx';
 import { SupportChatDrawer } from './components/SupportChatDrawer.tsx';
 import { TopNav, type AppRoute, type ProfileSection } from './components/TopNav.tsx';
@@ -512,16 +514,66 @@ function MTIAppShell() {
             <PaymentGatewayView
               booking={paymentBooking}
               draftBooking={paymentDraft}
-              onCancel={() => navigate('home')}
+              onCancel={() => {
+                if (paymentBooking) {
+                  navigate('bookings');
+                } else if (paymentDraft?.bookingType === 'flight') {
+                  navigate('flight_checkout');
+                } else if (paymentDraft?.bookingType === 'hotel') {
+                  navigate('hotel_checkout');
+                } else if (paymentDraft?.bookingType === 'tour' || paymentDraft?.bookingType === 'package') {
+                  navigate(selectedTour ? 'tour_details' : 'tours');
+                } else if (paymentDraft?.bookingType === 'giftcard') {
+                  navigate('giftcard');
+                } else {
+                  navigate('home');
+                }
+              }}
               onRequireAuth={() => {
                 setAuthMode('signin');
                 setAuthModalOpen(true);
               }}
-              onDone={() => navigate('bookings')}
+              onDone={() => {
+                setPaymentBooking(undefined);
+                setPaymentDraft(undefined);
+                navigate('bookings');
+              }}
             />
           )}
 
-          {(route === 'profile' || route === 'bookings' || route === 'saved' || route === 'reviews') && (
+          {route === 'bookings' && (
+            <MyTripsPortal
+              onOpenAuth={() => {
+                setAuthMode('signin');
+                setAuthModalOpen(true);
+              }}
+              onGoToBook={() => navigate('home', { serviceTab: 'flight' })}
+              onGoToPayments={() => navigate('payments')}
+              onPayBooking={(bk) => {
+                setPaymentBooking(bk);
+                setPaymentDraft(undefined);
+                navigate('payment');
+              }}
+            />
+          )}
+
+          {route === 'payments' && (
+            <PaymentHistoryPortal
+              onOpenAuth={() => {
+                setAuthMode('signin');
+                setAuthModalOpen(true);
+              }}
+              onGoToTrips={() => navigate('bookings')}
+              onGoToBook={() => navigate('home', { serviceTab: 'flight' })}
+              onPayBooking={(bk) => {
+                setPaymentBooking(bk);
+                setPaymentDraft(undefined);
+                navigate('payment');
+              }}
+            />
+          )}
+
+          {(route === 'profile' || route === 'saved' || route === 'reviews') && (
             <ProfilePortal
               mode={route}
               initialSection={profileSection}

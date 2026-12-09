@@ -15,9 +15,10 @@ export type PaymentBrandId =
   | 'ebl'
   | 'emi'
   | 'card'
+  | 'other'
   | 'netbanking';
 
-const PAYMENT_ASSET_MAP: Record<Exclude<PaymentBrandId, 'card' | 'netbanking'>, { src: string; label: string }> = {
+const PAYMENT_ASSET_MAP: Record<Exclude<PaymentBrandId, 'card' | 'netbanking' | 'other'>, { src: string; label: string }> = {
   visa: { src: '/assets/payments/visa.svg', label: 'VISA' },
   mastercard: { src: '/assets/payments/mastercard.svg', label: 'Mastercard' },
   amex: { src: '/assets/payments/amex.svg', label: 'American Express' },
@@ -52,11 +53,24 @@ export function PaymentLogo({
   const key = id.toLowerCase();
   const [failed, setFailed] = useState(false);
 
+  if (key === 'other') {
+    return (
+      <div
+        className={`inline-flex items-center justify-center rounded-md bg-gradient-to-r from-[#00026E] to-[#1E3A8A] text-[#FCCD03] border border-[#00026E]/20 px-1.5 py-0.5 overflow-hidden ${className}`}
+        title="Global & Local Bank Card (UnionPay, JCB, Discover, Rupay, Local Debit)"
+      >
+        <span className="font-mono text-[9px] font-extrabold tracking-tight uppercase whitespace-nowrap">
+          ANY CARD
+        </span>
+      </div>
+    );
+  }
+
   if (key === 'card') {
     return (
       <div
         className={`inline-flex items-center justify-center gap-1 rounded-md bg-white border border-slate-200 px-1.5 py-1 overflow-hidden ${className}`}
-        title="VISA, Mastercard & AMEX"
+        title="VISA, Mastercard, AMEX & Global Bank Cards"
       >
         <img
           src="/assets/payments/visa.svg"
@@ -96,7 +110,8 @@ export function PaymentLogo({
     );
   }
 
-  const asset = PAYMENT_ASSET_MAP[key as Exclude<PaymentBrandId, 'card' | 'netbanking'>] || PAYMENT_ASSET_MAP.npsb;
+  const asset =
+    PAYMENT_ASSET_MAP[key as Exclude<PaymentBrandId, 'card' | 'netbanking' | 'other'>] || PAYMENT_ASSET_MAP.npsb;
 
   return (
     <div

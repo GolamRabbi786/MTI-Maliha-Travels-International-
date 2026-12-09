@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   FileText,
+  Globe2,
   Headphones,
   Inbox,
   Printer,
@@ -14,12 +16,17 @@ import {
   Ticket,
   X,
 } from 'lucide-react';
+import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
 import { MTILogo } from './TopNav.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
+import { PaymentLogo } from './PaymentLogos.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { resolveAirlineOfficialLinks } from '../lib/airlineLinks.ts';
 import {
+  extractPaymentTransactionRef,
   filterAndPaginate,
   formatUserFacingError,
+  resolvePaymentBrandKey,
 } from '../lib/businessLogic.ts';
 import { downloadETicketPdf, parseItineraryMeta } from '../lib/eticketPdf.ts';
 import {
@@ -50,6 +57,7 @@ export function StaffPortal() {
   const [bkSearch, setBkSearch] = useState('');
   const [bkStatus, setBkStatus] = useState('all');
   const [bkDelivery, setBkDelivery] = useState('all');
+  const [bkPayStatus, setBkPayStatus] = useState('all');
   const [bkPage, setBkPage] = useState(1);
 
   const [inqSearch, setInqSearch] = useState('');
@@ -64,6 +72,8 @@ export function StaffPortal() {
     ticketDeliveryStatus: 'delivered' as NonNullable<Booking['ticketDeliveryStatus']>,
     status: 'confirmed' as BookingStatus,
     paymentStatus: 'paid' as Booking['paymentStatus'],
+    airlineManageUrl: '',
+    airlineTicketUrl: '',
     notes: '',
   });
   const [ticketBooking, setTicketBooking] = useState<Booking | null>(null);
@@ -110,14 +120,17 @@ export function StaffPortal() {
           b.reservationPnr ?? '',
           b.airlinePnr ?? '',
           b.ticketNumber ?? '',
+          b.paymentMethod ?? '',
+          extractPaymentTransactionRef(b.notes),
         ],
         filterFn: (b) =>
           (bkStatus === 'all' || b.status === bkStatus) &&
-          (bkDelivery === 'all' || (b.ticketDeliveryStatus ?? 'pending') === bkDelivery),
+          (bkDelivery === 'all' || (b.ticketDeliveryStatus ?? 'pending') === bkDelivery) &&
+          (bkPayStatus === 'all' || b.paymentStatus === bkPayStatus),
         page: bkPage,
         pageSize: 10,
       }),
-    [bookings, bkSearch, bkStatus, bkDelivery, bkPage],
+    [bookings, bkSearch, bkStatus, bkDelivery, bkPayStatus, bkPage],
   );
 
   const pagedInquiries = useMemo(
@@ -172,6 +185,8 @@ export function StaffPortal() {
           : 'delivered',
       status: b.status === 'pending' ? 'confirmed' : b.status,
       paymentStatus: b.paymentStatus,
+      airlineManageUrl: b.airlineManageUrl || '',
+      airlineTicketUrl: b.airlineTicketUrl || '',
       notes: b.notes || '',
     });
   };
@@ -201,6 +216,8 @@ export function StaffPortal() {
         externalRef: combinedRef,
         status: deliveryForm.status,
         paymentStatus: deliveryForm.paymentStatus,
+        airlineManageUrl: deliveryForm.airlineManageUrl.trim(),
+        airlineTicketUrl: deliveryForm.airlineTicketUrl.trim(),
         notes: deliveryForm.notes,
       });
 
@@ -277,7 +294,7 @@ export function StaffPortal() {
 
         {/* Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-xl bg-white border border-slate-200 p-4 flex items-center justify-between">
+          <div className="mti-feature-card mti-stagger-1 rounded-xl bg-white border border-slate-200 p-4 flex items-center justify-between">
             <div>
               <p className="text-[11px] font-bold uppercase text-slate-400">Pending PNR / Ticket</p>
               <p className="text-2xl font-extrabold text-amber-600 mt-1 tabular-nums">{pendingDeliveryCount}</p>
@@ -286,7 +303,7 @@ export function StaffPortal() {
               <Ticket className="h-5 w-5" />
             </span>
           </div>
-          <div className="rounded-xl bg-white border border-slate-200 p-4 flex items-center justify-between">
+          <div className="mti-feature-card mti-stagger-2 rounded-xl bg-white border border-slate-200 p-4 flex items-center justify-between">
             <div>
               <p className="text-[11px] font-bold uppercase text-slate-400">Delivered E-Tickets</p>
               <p className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">{deliveredCount}</p>
@@ -295,7 +312,7 @@ export function StaffPortal() {
               <Send className="h-5 w-5" />
             </span>
           </div>
-          <div className="rounded-xl bg-white border border-slate-200 p-4 flex items-center justify-between">
+          <div className="mti-feature-card mti-stagger-3 rounded-xl bg-white border border-slate-200 p-4 flex items-center justify-between">
             <div>
               <p className="text-[11px] font-bold uppercase text-slate-400">Open Support Inquiries</p>
               <p className="text-2xl font-extrabold text-[#00026E] mt-1 tabular-nums">{openInquiriesCount}</p>
@@ -357,7 +374,7 @@ export function StaffPortal() {
         ) : null}
 
         {tab === 'bookings' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
                 <div className="relative">
@@ -369,7 +386,7 @@ export function StaffPortal() {
                       setBkSearch(e.target.value);
                       setBkPage(1);
                     }}
-                    placeholder="Search ref, traveler, PNR, ticket #..."
+                    placeholder="Search ref, traveler, PNR, TrxID..."
                     className="mti-search-box rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs w-64"
                   />
                 </div>
@@ -400,6 +417,19 @@ export function StaffPortal() {
                   <option value="checked_in">checked_in</option>
                   <option value="completed">completed</option>
                   <option value="cancelled">cancelled</option>
+                </select>
+                <select
+                  value={bkPayStatus}
+                  onChange={(e) => {
+                    setBkPayStatus(e.target.value);
+                    setBkPage(1);
+                  }}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
+                >
+                  <option value="all">All Payments</option>
+                  <option value="paid">Paid</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="refunded">Refunded</option>
                 </select>
               </div>
               <span className="text-[11px] font-semibold text-slate-500">
@@ -480,11 +510,26 @@ export function StaffPortal() {
                             className={`block px-2 py-0.5 rounded font-bold uppercase w-fit ${
                               b.paymentStatus === 'paid'
                                 ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
+                                : b.paymentStatus === 'refunded'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
                             }`}
                           >
                             {b.paymentStatus}
                           </span>
+                          <div className="pt-0.5">
+                            <PaymentLogo id={resolvePaymentBrandKey(b.paymentMethod)} size="sm" />
+                          </div>
+                          {b.paymentMethod && (
+                            <span className="block text-[10px] font-semibold text-slate-600 max-w-[140px] truncate" title={b.paymentMethod}>
+                              {b.paymentMethod}
+                            </span>
+                          )}
+                          {extractPaymentTransactionRef(b.notes) && (
+                            <span className="block text-[10px] font-mono font-bold text-emerald-700">
+                              {extractPaymentTransactionRef(b.notes)}
+                            </span>
+                          )}
                         </td>
                         <td className="p-2.5 text-right whitespace-nowrap align-top space-x-1.5">
                           <button
@@ -649,12 +694,23 @@ export function StaffPortal() {
                   </p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Traveler Contact</span>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Traveler Contact &amp; Payment</span>
                   <p className="font-bold text-slate-900 mt-0.5">{deliveringBooking.customerEmail}</p>
                   {deliveringBooking.customerPhone && <p className="text-slate-600">{deliveringBooking.customerPhone}</p>}
                   <p className="text-slate-700 mt-0.5">
-                    {deliveringBooking.travelersCount} Traveler(s) · <strong>{formatPrice(deliveringBooking.totalAmount, deliveringBooking.currency)}</strong>
+                    {deliveringBooking.travelersCount} Traveler(s) · <strong>{formatPrice(deliveringBooking.totalAmount, deliveringBooking.currency)}</strong> ({deliveringBooking.paymentStatus.toUpperCase()})
                   </p>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <PaymentLogo id={resolvePaymentBrandKey(deliveringBooking.paymentMethod)} size="sm" />
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-bold text-[#00026E] truncate">{deliveringBooking.paymentMethod || 'Pending selection'}</span>
+                      {extractPaymentTransactionRef(deliveringBooking.notes) && (
+                        <span className="block text-[10px] font-mono font-bold text-emerald-700">
+                          {extractPaymentTransactionRef(deliveringBooking.notes)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -667,13 +723,22 @@ export function StaffPortal() {
                       Array.from({ length: len }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
                     const randDigits = (len: number) =>
                       Array.from({ length: len }, () => Math.floor(Math.random() * 10)).join('');
+                    const nextAirPnr = deliveryForm.airlinePnr || randCode(6);
+                    const nextTicket = deliveryForm.ticketNumber || `176-${randDigits(10)}`;
+                    const resolved = resolveAirlineOfficialLinks({
+                      ...deliveringBooking,
+                      airlinePnr: nextAirPnr,
+                      ticketNumber: nextTicket,
+                    });
                     setDeliveryForm((prev) => ({
                       ...prev,
                       reservationPnr: prev.reservationPnr || randCode(6),
-                      airlinePnr: prev.airlinePnr || randCode(6),
-                      ticketNumber: prev.ticketNumber || `176-${randDigits(10)}`,
+                      airlinePnr: nextAirPnr,
+                      ticketNumber: nextTicket,
                       ticketDeliveryStatus: 'delivered',
                       status: 'confirmed',
+                      airlineManageUrl: prev.airlineManageUrl || resolved.manageBookingUrl,
+                      airlineTicketUrl: prev.airlineTicketUrl || resolved.ticketReceiptUrl,
                     }));
                   }}
                   className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-[#00026E] cursor-pointer"
@@ -756,6 +821,78 @@ export function StaffPortal() {
                     <option value="refunded">refunded</option>
                   </select>
                 </div>
+                <div className="sm:col-span-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-[#00026E]">
+                      <Globe2 className="h-3.5 w-3.5 text-blue-700" /> Official Airline PNR Check &amp; E-Ticket PDF Links
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const resolved = resolveAirlineOfficialLinks({
+                          ...deliveringBooking,
+                          reservationPnr: deliveryForm.reservationPnr || deliveringBooking.reservationPnr,
+                          airlinePnr: deliveryForm.airlinePnr || deliveringBooking.airlinePnr,
+                          ticketNumber: deliveryForm.ticketNumber || deliveringBooking.ticketNumber,
+                        });
+                        setDeliveryForm((prev) => ({
+                          ...prev,
+                          airlineManageUrl: resolved.manageBookingUrl,
+                          airlineTicketUrl: resolved.ticketReceiptUrl,
+                        }));
+                      }}
+                      className="rounded-lg bg-[#00026E] text-white px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+                    >
+                      Auto-Fill Official Airline Links
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-600">Official PNR Check URL</label>
+                        {deliveryForm.airlineManageUrl && (
+                          <a
+                            href={deliveryForm.airlineManageUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:underline"
+                          >
+                            Test <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={deliveryForm.airlineManageUrl}
+                        onChange={(e) => setDeliveryForm({ ...deliveryForm, airlineManageUrl: e.target.value })}
+                        placeholder="https://airline.com/manage-booking"
+                        className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-600">Airline E-Ticket / PDF Link</label>
+                        {deliveryForm.airlineTicketUrl && (
+                          <a
+                            href={deliveryForm.airlineTicketUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                          >
+                            Test <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        )}
+                      </div>
+                      <input
+                        type="url"
+                        value={deliveryForm.airlineTicketUrl}
+                        onChange={(e) => setDeliveryForm({ ...deliveryForm, airlineTicketUrl: e.target.value })}
+                        placeholder="https://airline.com/e-ticket-receipt"
+                        className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+                </div>
                 <div className="sm:col-span-3">
                   <label className="block font-semibold text-slate-600 mb-1">Delivery Notes &amp; Check-in Guidance</label>
                   <textarea
@@ -809,6 +946,8 @@ export function StaffPortal() {
                 </div>
               </div>
 
+              <AirlineVerificationPanel booking={ticketBooking} forceShowUnmasked compact />
+
               {(() => {
                 const meta = parseItineraryMeta(ticketBooking.itineraryMeta);
                 return (
@@ -829,6 +968,12 @@ export function StaffPortal() {
                         Date: {ticketBooking.checkInDate}
                         {meta?.checkedBaggage ? ` · Baggage: ${meta.checkedBaggage}` : ''}
                       </p>
+                      <div className="mt-2 pt-2 border-t border-slate-200/80 flex items-center gap-2">
+                        <PaymentLogo id={resolvePaymentBrandKey(ticketBooking.paymentMethod)} size="sm" />
+                        <span className="text-[11px] font-bold text-[#00026E]">
+                          {ticketBooking.paymentMethod || 'Pending'} · {formatPrice(ticketBooking.totalAmount, ticketBooking.currency)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 );
