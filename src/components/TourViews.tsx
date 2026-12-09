@@ -22,6 +22,7 @@ import {
 import { createInquiryDoc, fetchUserTravelers } from '../lib/firestoreService.ts';
 import type { Booking, BookingPassenger, Promotion, SavedTraveler, TravelPackage } from '../lib/types.ts';
 import { TourDestinationCombobox } from './SearchControls.tsx';
+import { AnimatedSelectField, FieldDatePicker } from './AnimatedFormControls.tsx';
 import {
   buildInitialPassengerList,
   PassengerManifestForm,
@@ -152,14 +153,18 @@ export function TourResultsView({
             </div>
             <div>
               <label className="block text-xs font-bold text-[#00026E] mb-1">Sort Price</label>
-              <select
+              <AnimatedSelectField
+                ariaLabel="Sort tours by price"
+                size="sm"
+                showDescriptionInTrigger={false}
+                dropdownMinWidth={180}
                 value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value as 'asc' | 'desc')}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold"
-              >
-                <option value="asc">Low to High</option>
-                <option value="desc">High to Low</option>
-              </select>
+                onChange={(val) => setSortOrder(val as 'asc' | 'desc')}
+                options={[
+                  { value: 'asc', label: 'Low to High' },
+                  { value: 'desc', label: 'High to Low' },
+                ]}
+              />
             </div>
           </div>
         </aside>
@@ -509,11 +514,12 @@ export function TourDetailsView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Travel Date</label>
-                  <input
-                    type="date"
+                  <FieldDatePicker
+                    variant="travel"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    onChange={setStartDate}
+                    placeholder="Select travel date"
+                    ariaLabel="Tour travel date"
                   />
                 </div>
                 <div>

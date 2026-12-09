@@ -691,7 +691,7 @@ service cloud.firestore {
             isStaff() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'externalRef', 'reservationPnr', 'airlinePnr', 'ticketNumber',
-              'airlineManageUrl', 'airlineTicketUrl',
+              'airlineManageUrl', 'airlineTicketUrl', 'paymentMethod',
               'ticketDeliveryStatus', 'ticketDeliveredAt', 'status', 'paymentStatus',
               'notes', 'updatedAt'
             ])

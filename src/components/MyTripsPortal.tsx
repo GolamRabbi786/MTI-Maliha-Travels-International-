@@ -49,6 +49,7 @@ import {
 import type { Booking, BookingType } from '../lib/types.ts';
 import { AirlineLogo } from './AirlineLogo.tsx';
 import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
+import { AnimatedSelectField } from './AnimatedFormControls.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
 import { PaymentLogo } from './PaymentLogos.tsx';
 
@@ -481,40 +482,48 @@ export function MyTripsPortal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Filter bookings by type"
+            <AnimatedSelectField
+              ariaLabel="Filter bookings by type"
+              size="sm"
+              showDescriptionInTrigger={false}
+              className="w-[155px]"
+              dropdownMinWidth={185}
               value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value);
+              onChange={(val) => {
+                setTypeFilter(val);
                 setPage(1);
               }}
-              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-lg bg-white text-[#00026E]"
-            >
-              <option value="all">All Types</option>
-              <option value="flight">Flights</option>
-              <option value="hotel">Hotels</option>
-              <option value="tour">Tours</option>
-              <option value="package">Packages</option>
-              <option value="giftcard">Gift Cards</option>
-            </select>
+              options={[
+                { value: 'all', label: 'All Types' },
+                { value: 'flight', label: 'Flights' },
+                { value: 'hotel', label: 'Hotels' },
+                { value: 'tour', label: 'Tours' },
+                { value: 'package', label: 'Packages' },
+                { value: 'giftcard', label: 'Gift Cards' },
+              ]}
+            />
 
-            <select
-              aria-label="Filter bookings by status"
+            <AnimatedSelectField
+              ariaLabel="Filter bookings by status"
+              size="sm"
+              showDescriptionInTrigger={false}
+              className="w-[165px]"
+              dropdownMinWidth={195}
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
+              onChange={(val) => {
+                setStatusFilter(val);
                 setPage(1);
               }}
-              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-lg bg-white text-[#00026E]"
-            >
-              <option value="all">All Statuses</option>
-              <option value="pending">Pending Review</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="checked_in">Checked In</option>
-              <option value="completed">Completed</option>
-              <option value="unpaid">Unpaid Only</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              options={[
+                { value: 'all', label: 'All Statuses' },
+                { value: 'pending', label: 'Pending Review' },
+                { value: 'confirmed', label: 'Confirmed' },
+                { value: 'checked_in', label: 'Checked In' },
+                { value: 'completed', label: 'Completed' },
+                { value: 'unpaid', label: 'Unpaid Only' },
+                { value: 'cancelled', label: 'Cancelled' },
+              ]}
+            />
 
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
               <button

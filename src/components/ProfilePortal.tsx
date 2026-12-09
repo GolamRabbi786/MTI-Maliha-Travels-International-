@@ -591,15 +591,18 @@ export function ProfilePortal({
             <div className="lg:col-span-5 rounded-2xl bg-white border border-slate-200 p-6 space-y-4">
               <h2 className="text-lg font-extrabold text-[#00026E]">Write a Review</h2>
               <form onSubmit={handleCreateReview} className="space-y-3">
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Review service type"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={210}
                   value={revType}
-                  onChange={(e) => setRevType(e.target.value as typeof revType)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                >
-                  <option value="hotel">Hotel</option>
-                  <option value="tour">Tour Package</option>
-                  <option value="flight">Flight</option>
-                </select>
+                  onChange={(val) => setRevType(val as typeof revType)}
+                  options={[
+                    { value: 'hotel', label: 'Hotel' },
+                    { value: 'tour', label: 'Tour Package' },
+                    { value: 'flight', label: 'Flight' },
+                  ]}
+                />
                 <input
                   type="text"
                   required

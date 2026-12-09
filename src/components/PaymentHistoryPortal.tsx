@@ -36,6 +36,7 @@ import { downloadETicketPdf } from '../lib/eticketPdf.ts';
 import { fetchUserBookings } from '../lib/firestoreService.ts';
 import type { Booking, BookingType } from '../lib/types.ts';
 import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
+import { AnimatedSelectField } from './AnimatedFormControls.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
 import { PaymentLogo } from './PaymentLogos.tsx';
 
@@ -501,23 +502,27 @@ export function PaymentHistoryPortal({
                 {st === 'all' ? 'All Status' : st}
               </button>
             ))}
-            <select
-              aria-label="Filter by payment channel"
+            <AnimatedSelectField
+              ariaLabel="Filter by payment channel"
+              size="sm"
+              showDescriptionInTrigger={false}
+              className="w-[225px]"
+              dropdownMinWidth={245}
               value={channelFilter}
-              onChange={(e) => {
-                setChannelFilter(e.target.value);
+              onChange={(val) => {
+                setChannelFilter(val);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#00026E]"
-            >
-              <option value="all">All Gateways</option>
-              <option value="card">Cards (VISA/MC/AMEX/Nexus)</option>
-              <option value="bkash">bKash</option>
-              <option value="nagad">Nagad</option>
-              <option value="mfs">All Mobile Wallets</option>
-              <option value="emi">0% EMI</option>
-              <option value="bank">Bank / NPSB / Net Banking</option>
-            </select>
+              options={[
+                { value: 'all', label: 'All Gateways' },
+                { value: 'card', label: 'Cards (VISA/MC/AMEX/Nexus)' },
+                { value: 'bkash', label: 'bKash' },
+                { value: 'nagad', label: 'Nagad' },
+                { value: 'mfs', label: 'All Mobile Wallets' },
+                { value: 'emi', label: '0% EMI' },
+                { value: 'bank', label: 'Bank / NPSB / Net Banking' },
+              ]}
+            />
           </div>
         </div>
 

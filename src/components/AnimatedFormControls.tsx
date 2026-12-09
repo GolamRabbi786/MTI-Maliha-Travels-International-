@@ -243,16 +243,16 @@ export function AnimatedSelectField({
         onKeyDown={handleKeyDown}
         className={`mti-field-box w-full rounded-xl border border-slate-200 bg-white ${paddingClass} flex items-center justify-between gap-2 text-left cursor-pointer`}
       >
-        <span className="flex items-center gap-2 min-w-0">
+        <span className="flex items-center gap-2 min-w-0 flex-1">
           {(selected?.icon || leadingIcon) && (
             <span className="shrink-0 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[#00026E]/8 text-[#00026E]">
               {selected?.icon || leadingIcon}
             </span>
           )}
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span
-              className={`block truncate ${
-                size === 'sm' ? 'text-xs font-extrabold' : 'text-xs font-semibold'
+              className={`block whitespace-nowrap truncate ${
+                size === 'sm' ? 'text-xs font-extrabold' : 'text-xs font-bold'
               } ${selected ? 'text-[#00026E]' : 'text-slate-400'}`}
             >
               {selected ? selected.label : placeholder}
@@ -265,7 +265,7 @@ export function AnimatedSelectField({
 
         <span className="flex items-center gap-1.5 shrink-0">
           {!hideBadgeInTrigger && selected?.badge && (
-            <span className="rounded bg-[#FCCD03]/35 px-1.5 py-0.5 text-[10px] font-extrabold text-[#00026E] whitespace-nowrap">
+            <span className="rounded bg-[#FCCD03]/40 px-1.5 py-0.5 text-[10px] font-extrabold text-[#00026E] whitespace-nowrap">
               {selected.badge}
             </span>
           )}
@@ -580,7 +580,7 @@ export function FieldDatePicker({
         aria-expanded={open}
         data-open={open ? 'true' : 'false'}
         onClick={openCalendar}
-        className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-2.5 py-2 flex items-center justify-between gap-1.5 text-left cursor-pointer"
       >
         <span className="flex items-center gap-2 min-w-0">
           <span
@@ -590,22 +590,20 @@ export function FieldDatePicker({
           >
             <CalendarIcon className="h-3.5 w-3.5" />
           </span>
-          <span className={`truncate text-xs tabular-nums ${value ? 'font-bold text-[#00026E]' : 'font-medium text-slate-400'}`}>
+          <span className={`whitespace-nowrap text-xs tabular-nums ${value ? 'font-bold text-[#00026E]' : 'font-medium text-slate-400'}`}>
             {formattedDisplay || resolvedPlaceholder}
           </span>
         </span>
 
-        <span className="flex items-center gap-1.5 shrink-0">
-          {statusBadge && (
-            <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums whitespace-nowrap ${statusBadge.cls}`}>
-              {statusBadge.text}
-            </span>
-          )}
-          <ChevronDown
-            className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180 text-[#00026E]' : ''}`}
-          />
-        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180 text-[#00026E]' : ''}`}
+        />
       </button>
+      {statusBadge && (
+        <span className={`mt-1 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums whitespace-nowrap ${statusBadge.cls}`}>
+          {statusBadge.text}
+        </span>
+      )}
 
       <FloatingPopover
         anchorRef={triggerRef}
@@ -855,12 +853,12 @@ export function FieldDatePicker({
 }
 
 // ---------------------------------------------------------------------------
-// 3. Animated Gender Selector Cards
+// 3. Animated Gender Selector Popup
 // ---------------------------------------------------------------------------
-const GENDER_OPTIONS: ReadonlyArray<{ value: string; label: string; badge: string }> = [
-  { value: 'Male', label: 'Male', badge: 'M' },
-  { value: 'Female', label: 'Female', badge: 'F' },
-  { value: 'Other', label: 'Other', badge: 'X' },
+const GENDER_OPTIONS: ReadonlyArray<{ value: string; label: string; badge: string; desc: string }> = [
+  { value: 'Male', label: 'Male', badge: 'M', desc: 'Male / Gentleman passenger' },
+  { value: 'Female', label: 'Female', badge: 'F', desc: 'Female / Lady passenger' },
+  { value: 'Other', label: 'Other', badge: 'X', desc: 'Non-binary / Unspecified' },
 ];
 
 interface AnimatedGenderSelectorProps {
@@ -870,35 +868,98 @@ interface AnimatedGenderSelectorProps {
 }
 
 export function AnimatedGenderSelector({ value, onChange, className = '' }: AnimatedGenderSelectorProps) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const selected = useMemo(
+    () =>
+      GENDER_OPTIONS.find((opt) => opt.value.toLowerCase() === (value || 'Male').toLowerCase()) ??
+      GENDER_OPTIONS[0],
+    [value],
+  );
+
   return (
-    <div role="radiogroup" aria-label="Gender" className={`grid grid-cols-3 gap-1.5 ${className}`}>
-      {GENDER_OPTIONS.map((opt) => {
-        const active = (value || 'Male').toLowerCase() === opt.value.toLowerCase();
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            data-selected={active ? 'true' : 'false'}
-            onClick={() => onChange(opt.value)}
-            className={`mti-option-card min-h-[42px] rounded-xl border px-2 py-2 flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer ${
-              active
-                ? 'bg-[#00026E] text-white border-[#00026E]'
-                : 'bg-white text-slate-600 border-slate-200 hover:text-[#00026E]'
-            }`}
-          >
-            <span
-              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-extrabold transition-colors ${
-                active ? 'bg-[#FCCD03] text-[#00026E]' : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {active ? <Check className="mti-check-pop h-3 w-3" /> : opt.badge}
-            </span>
-            <span className="truncate">{opt.label}</span>
-          </button>
-        );
-      })}
+    <div className={`relative ${className}`}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label="Select passenger gender"
+        aria-expanded={open}
+        data-open={open ? 'true' : 'false'}
+        onClick={() => setOpen((prev) => !prev)}
+        className="mti-field-box w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#00026E] text-[10px] font-extrabold text-[#FCCD03]">
+            {selected.badge}
+          </span>
+          <span className="text-xs font-bold text-[#00026E] whitespace-nowrap">
+            {selected.label}
+          </span>
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180 text-[#00026E]' : ''}`}
+        />
+      </button>
+
+      <FloatingPopover
+        anchorRef={triggerRef}
+        open={open}
+        onClose={() => setOpen(false)}
+        align="right"
+        minWidth={240}
+        maxWidth={290}
+        estimatedHeight={220}
+      >
+        <div className="bg-[#00026E] text-white px-3.5 py-2.5 flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#FCCD03] flex items-center gap-1">
+            <UserCheck className="h-3 w-3" /> Passenger Gender
+          </span>
+          <span className="text-[10px] text-blue-200 font-semibold">{selected.label}</span>
+        </div>
+        <div className="p-2 space-y-1.5">
+          {GENDER_OPTIONS.map((opt, idx) => {
+            const active = selected.value === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                data-selected={active ? 'true' : 'false'}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                style={{ animationDelay: `${idx * 25}ms` }}
+                className={`mti-option-card mti-option-enter w-full rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                  active
+                    ? 'bg-[#00026E] text-white border-[#00026E]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-[#00026E]/40'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold ${
+                      active ? 'bg-[#FCCD03] text-[#00026E]' : 'bg-slate-100 text-[#00026E]'
+                    }`}
+                  >
+                    {opt.badge}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-extrabold">{opt.label}</span>
+                    <span className={`block text-[10px] ${active ? 'text-blue-200' : 'text-slate-500'}`}>
+                      {opt.desc}
+                    </span>
+                  </span>
+                </span>
+                {active && (
+                  <span className="mti-check-pop h-5 w-5 rounded-full bg-[#FCCD03] text-[#00026E] flex items-center justify-center shrink-0">
+                    <Check className="h-3 w-3" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </FloatingPopover>
     </div>
   );
 }

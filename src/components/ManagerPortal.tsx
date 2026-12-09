@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
+import { AnimatedSelectField, FieldDatePicker } from './AnimatedFormControls.tsx';
 import { MTILogo } from './TopNav.tsx';
 import { AirlineLogo } from './AirlineLogo.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
@@ -936,35 +937,71 @@ export function ManagerPortal() {
                     className="mti-search-box rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs w-60"
                   />
                 </div>
-                <select value={bkStatus} onChange={(e) => { setBkStatus(e.target.value); setBkPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
-                  <option value="all">All Statuses</option>
-                  <option value="pending">pending</option>
-                  <option value="confirmed">confirmed</option>
-                  <option value="checked_in">checked_in</option>
-                  <option value="completed">completed</option>
-                  <option value="cancelled">cancelled</option>
-                </select>
-                <select value={bkDelivery} onChange={(e) => { setBkDelivery(e.target.value); setBkPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
-                  <option value="all">All Ticket States</option>
-                  <option value="pending">Pending Issuance</option>
-                  <option value="issued">PNR Issued</option>
-                  <option value="delivered">Delivered</option>
-                </select>
-                <select value={bkPayStatus} onChange={(e) => { setBkPayStatus(e.target.value); setBkPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
-                  <option value="all">All Payments</option>
-                  <option value="paid">Paid</option>
-                  <option value="unpaid">Unpaid</option>
-                  <option value="refunded">Refunded</option>
-                </select>
-                <select value={bkPayChannel} onChange={(e) => { setBkPayChannel(e.target.value); setBkPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
-                  <option value="all">All Gateways</option>
-                  <option value="card">Cards</option>
-                  <option value="bkash">bKash</option>
-                  <option value="nagad">Nagad</option>
-                  <option value="other_mfs">Other MFS</option>
-                  <option value="bank">Bank / NPSB</option>
-                  <option value="emi">0% EMI</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[150px]"
+                  dropdownMinWidth={180}
+                  value={bkStatus}
+                  onChange={(val) => { setBkStatus(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Statuses' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'confirmed', label: 'Confirmed' },
+                    { value: 'checked_in', label: 'Checked In' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by ticket delivery state"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[175px]"
+                  dropdownMinWidth={205}
+                  value={bkDelivery}
+                  onChange={(val) => { setBkDelivery(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Ticket States' },
+                    { value: 'pending', label: 'Pending Issuance' },
+                    { value: 'issued', label: 'PNR Issued' },
+                    { value: 'delivered', label: 'Delivered' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by payment status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[150px]"
+                  dropdownMinWidth={180}
+                  value={bkPayStatus}
+                  onChange={(val) => { setBkPayStatus(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Payments' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'unpaid', label: 'Unpaid' },
+                    { value: 'refunded', label: 'Refunded' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by payment channel"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={185}
+                  value={bkPayChannel}
+                  onChange={(val) => { setBkPayChannel(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Gateways' },
+                    { value: 'card', label: 'Cards' },
+                    { value: 'bkash', label: 'bKash' },
+                    { value: 'nagad', label: 'Nagad' },
+                    { value: 'other_mfs', label: 'Other MFS' },
+                    { value: 'bank', label: 'Bank / NPSB' },
+                    { value: 'emi', label: '0% EMI' },
+                  ]}
+                />
               </div>
               <button
                 type="button"
@@ -1022,18 +1059,37 @@ export function ManagerPortal() {
                     setSaving(false);
                   }
                 }}
-                className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs border border-slate-200"
+                className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs border border-slate-200"
               >
                 <input required placeholder="Customer Name" value={newBk.customerName} onChange={(e) => setNewBk({ ...newBk, customerName: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input required type="email" placeholder="Customer Email" value={newBk.customerEmail} onChange={(e) => setNewBk({ ...newBk, customerEmail: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input placeholder="Phone (+880...)" value={newBk.customerPhone} onChange={(e) => setNewBk({ ...newBk, customerPhone: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
-                <select value={newBk.bookingType} onChange={(e) => setNewBk({ ...newBk, bookingType: e.target.value as Booking['bookingType'] })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white">
-                  <option value="flight">Flight</option><option value="hotel">Hotel</option><option value="tour">Tour</option><option value="package">Package</option><option value="giftcard">Gift Card</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="New booking service type"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={190}
+                  value={newBk.bookingType}
+                  onChange={(val) => setNewBk({ ...newBk, bookingType: val as Booking['bookingType'] })}
+                  options={[
+                    { value: 'flight', label: 'Flight' },
+                    { value: 'hotel', label: 'Hotel' },
+                    { value: 'tour', label: 'Tour' },
+                    { value: 'package', label: 'Package' },
+                    { value: 'giftcard', label: 'Gift Card' },
+                  ]}
+                />
                 <input required placeholder="Booking Title" value={newBk.title} onChange={(e) => setNewBk({ ...newBk, title: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white sm:col-span-2" />
                 <input placeholder="Origin (DAC)" value={newBk.origin} onChange={(e) => setNewBk({ ...newBk, origin: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input required placeholder="Destination" value={newBk.destination} onChange={(e) => setNewBk({ ...newBk, destination: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
-                <input required type="date" value={newBk.checkInDate} onChange={(e) => setNewBk({ ...newBk, checkInDate: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
+                <FieldDatePicker
+                  variant="travel"
+                  required
+                  value={newBk.checkInDate}
+                  onChange={(iso) => setNewBk({ ...newBk, checkInDate: iso })}
+                  placeholder="Travel / Check-in"
+                  ariaLabel="Travel or check-in date"
+                />
                 <input required type="number" min={1} max={20} value={newBk.travelersCount} onChange={(e) => setNewBk({ ...newBk, travelersCount: Number(e.target.value) })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input required type="number" min={1} value={newBk.baseAmount} onChange={(e) => setNewBk({ ...newBk, baseAmount: Number(e.target.value) })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input placeholder="Notes" value={newBk.notes} onChange={(e) => setNewBk({ ...newBk, notes: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
@@ -1169,7 +1225,7 @@ export function ManagerPortal() {
         )}
 
         {tab === 'flights' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
                 <div className="inline-flex rounded-lg bg-[#F5F7FA] p-1 border border-slate-200">
@@ -1217,13 +1273,20 @@ export function ManagerPortal() {
             </div>
 
             {showFlightForm && (
-              <form onSubmit={handleSaveFlight} className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs border border-slate-200">
+              <form onSubmit={handleSaveFlight} className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs border border-slate-200">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Route Scope</label>
-                  <select value={flightForm.flightScope} onChange={(e) => setFlightForm({ ...flightForm, flightScope: e.target.value as FlightScope })} className="w-full rounded border border-slate-200 px-3 py-2 bg-white font-bold">
-                    <option value="domestic">Domestic Flight</option>
-                    <option value="international">International Flight</option>
-                  </select>
+                  <AnimatedSelectField
+                    ariaLabel="Flight route scope"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={200}
+                    value={flightForm.flightScope}
+                    onChange={(val) => setFlightForm({ ...flightForm, flightScope: val as FlightScope })}
+                    options={[
+                      { value: 'domestic', label: 'Domestic Flight' },
+                      { value: 'international', label: 'International Flight' },
+                    ]}
+                  />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-600 mb-1">IATA Airline</label>
@@ -1348,7 +1411,7 @@ export function ManagerPortal() {
         )}
 
         {tab === 'packages' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <input type="text" value={pkgSearch} onChange={(e) => { setPkgSearch(e.target.value); setPkgPage(1); }} placeholder="Search packages..." className="mti-search-box rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
               <button
@@ -1381,12 +1444,26 @@ export function ManagerPortal() {
             </div>
 
             {showPkgForm && (
-              <form onSubmit={handleSavePackage} className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
+              <form onSubmit={handleSavePackage} className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
                 <input required disabled={Boolean(pkgForm.id)} placeholder="Code (MTI-PKG-01)" value={pkgForm.code} onChange={(e) => setPkgForm({ ...pkgForm, code: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white font-mono uppercase disabled:bg-slate-100" />
                 <input required placeholder="Package Title" value={pkgForm.title} onChange={(e) => setPkgForm({ ...pkgForm, title: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-2" />
-                <select value={pkgForm.category} onChange={(e) => setPkgForm({ ...pkgForm, category: e.target.value as PackageCategory })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="tour_dayout">Day-out Tour</option><option value="tour_adventure">Adventure Tour</option><option value="tour_attraction">Attraction</option><option value="honeymoon">Honeymoon</option><option value="hotel_stay">Hotel Stay</option><option value="flight_bundle">Flight Bundle</option><option value="corporate_retreat">Corporate</option><option value="visa_concierge">Visa Concierge</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Package category"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={210}
+                  value={pkgForm.category}
+                  onChange={(val) => setPkgForm({ ...pkgForm, category: val as PackageCategory })}
+                  options={[
+                    { value: 'tour_dayout', label: 'Day-out Tour' },
+                    { value: 'tour_adventure', label: 'Adventure Tour' },
+                    { value: 'tour_attraction', label: 'Attraction' },
+                    { value: 'honeymoon', label: 'Honeymoon' },
+                    { value: 'hotel_stay', label: 'Hotel Stay' },
+                    { value: 'flight_bundle', label: 'Flight Bundle' },
+                    { value: 'corporate_retreat', label: 'Corporate' },
+                    { value: 'visa_concierge', label: 'Visa Concierge' },
+                  ]}
+                />
                 <input required placeholder="Destination" value={pkgForm.destination} onChange={(e) => setPkgForm({ ...pkgForm, destination: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input required type="number" min={1} placeholder="Duration Days" value={pkgForm.durationDays} onChange={(e) => setPkgForm({ ...pkgForm, durationDays: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input required type="number" min={0} placeholder="Base USD" value={pkgForm.basePrice} onChange={(e) => setPkgForm({ ...pkgForm, basePrice: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
@@ -1459,7 +1536,7 @@ export function ManagerPortal() {
         )}
 
         {tab === 'promotions' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <input type="text" value={promoSearch} onChange={(e) => { setPromoSearch(e.target.value); setPromoPage(1); }} placeholder="Search coupon code..." className="mti-search-box rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
               <button
@@ -1492,15 +1569,31 @@ export function ManagerPortal() {
             </div>
 
             {showPromoForm && (
-              <form onSubmit={handleSavePromo} className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
+              <form onSubmit={handleSavePromo} className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
                 <input required placeholder="Promo Code" value={promoForm.code} onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white font-mono uppercase" />
                 <input required placeholder="Title" value={promoForm.title} onChange={(e) => setPromoForm({ ...promoForm, title: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-2" />
-                <select value={promoForm.section} onChange={(e) => setPromoForm({ ...promoForm, section: e.target.value as Promotion['section'] })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="hot_deal">Hot Deal</option><option value="special_offer">Special Offer</option>
-                </select>
-                <select value={promoForm.discountType} onChange={(e) => setPromoForm({ ...promoForm, discountType: e.target.value as Promotion['discountType'] })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="percent">Percent (%)</option><option value="flat">Flat (USD)</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Promo section"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={190}
+                  value={promoForm.section}
+                  onChange={(val) => setPromoForm({ ...promoForm, section: val as Promotion['section'] })}
+                  options={[
+                    { value: 'hot_deal', label: 'Hot Deal' },
+                    { value: 'special_offer', label: 'Special Offer' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Discount type"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={180}
+                  value={promoForm.discountType}
+                  onChange={(val) => setPromoForm({ ...promoForm, discountType: val as Promotion['discountType'] })}
+                  options={[
+                    { value: 'percent', label: 'Percent (%)' },
+                    { value: 'flat', label: 'Flat (USD)' },
+                  ]}
+                />
                 <input required type="number" step="0.1" value={promoForm.discountValue} onChange={(e) => setPromoForm({ ...promoForm, discountValue: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <div className="sm:col-span-3 flex justify-end gap-2">
                   <button type="button" onClick={() => setShowPromoForm(false)} className="rounded border border-slate-300 bg-white px-3 py-1.5 cursor-pointer">Cancel</button>
@@ -1656,16 +1749,25 @@ export function ManagerPortal() {
         )}
 
         {tab === 'inquiries' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap gap-2">
               <input type="text" value={inqSearch} onChange={(e) => { setInqSearch(e.target.value); setInqPage(1); }} placeholder="Search lead..." className="mti-search-box rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
-              <select value={inqStatus} onChange={(e) => { setInqStatus(e.target.value); setInqPage(1); }} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold">
-                <option value="all">All Statuses</option>
-                <option value="new">New</option>
-                <option value="contacted">Contacted</option>
-                <option value="in_progress">In Progress</option>
-                <option value="resolved">Resolved</option>
-              </select>
+              <AnimatedSelectField
+                ariaLabel="Filter inquiries by status"
+                size="sm"
+                showDescriptionInTrigger={false}
+                className="w-[165px]"
+                dropdownMinWidth={195}
+                value={inqStatus}
+                onChange={(val) => { setInqStatus(val); setInqPage(1); }}
+                options={[
+                  { value: 'all', label: 'All Statuses' },
+                  { value: 'new', label: 'New' },
+                  { value: 'contacted', label: 'Contacted' },
+                  { value: 'in_progress', label: 'In Progress' },
+                  { value: 'resolved', label: 'Resolved' },
+                ]}
+              />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -1697,7 +1799,7 @@ export function ManagerPortal() {
         )}
 
         {tab === 'reviews' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <input type="text" value={revSearch} onChange={(e) => { setRevSearch(e.target.value); setRevPage(1); }} placeholder="Search reviews..." className="mti-search-box rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -1758,15 +1860,53 @@ export function ManagerPortal() {
                   <label className="block font-semibold text-slate-600 mb-1">E-Ticket Number</label>
                   <input required placeholder="e.g. 176-2489103452" value={deliveryForm.ticketNumber} onChange={(e) => setDeliveryForm({ ...deliveryForm, ticketNumber: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2 font-mono font-bold text-emerald-700" />
                 </div>
-                <select value={deliveryForm.ticketDeliveryStatus} onChange={(e) => setDeliveryForm({ ...deliveryForm, ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']> })} className="rounded border border-slate-200 px-3 py-2 font-bold">
-                  <option value="pending">pending</option><option value="issued">issued</option><option value="delivered">delivered</option>
-                </select>
-                <select value={deliveryForm.status} onChange={(e) => setDeliveryForm({ ...deliveryForm, status: e.target.value as BookingStatus })} className="rounded border border-slate-200 px-3 py-2 font-bold">
-                  <option value="pending">pending</option><option value="confirmed">confirmed</option><option value="checked_in">checked_in</option><option value="completed">completed</option><option value="cancelled">cancelled</option>
-                </select>
-                <select value={deliveryForm.paymentStatus} onChange={(e) => setDeliveryForm({ ...deliveryForm, paymentStatus: e.target.value as Booking['paymentStatus'] })} className="rounded border border-slate-200 px-3 py-2 font-bold">
-                  <option value="unpaid">unpaid</option><option value="paid">paid</option><option value="refunded">refunded</option>
-                </select>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Delivery Status</label>
+                  <AnimatedSelectField
+                    ariaLabel="Ticket delivery status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={195}
+                    value={deliveryForm.ticketDeliveryStatus}
+                    onChange={(val) => setDeliveryForm({ ...deliveryForm, ticketDeliveryStatus: val as NonNullable<Booking['ticketDeliveryStatus']> })}
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'issued', label: 'PNR Issued' },
+                      { value: 'delivered', label: 'Delivered' },
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
+                  <AnimatedSelectField
+                    ariaLabel="Booking status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={195}
+                    value={deliveryForm.status}
+                    onChange={(val) => setDeliveryForm({ ...deliveryForm, status: val as BookingStatus })}
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'confirmed', label: 'Confirmed' },
+                      { value: 'checked_in', label: 'Checked In' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
+                  <AnimatedSelectField
+                    ariaLabel="Payment status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={180}
+                    value={deliveryForm.paymentStatus}
+                    onChange={(val) => setDeliveryForm({ ...deliveryForm, paymentStatus: val as Booking['paymentStatus'] })}
+                    options={[
+                      { value: 'unpaid', label: 'Unpaid' },
+                      { value: 'paid', label: 'Paid' },
+                      { value: 'refunded', label: 'Refunded' },
+                    ]}
+                  />
+                </div>
               </div>
               <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1876,15 +2016,35 @@ export function ManagerPortal() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
-                  <select value={editingBooking.status} onChange={(e) => setEditingBooking({ ...editingBooking, status: e.target.value as BookingStatus })} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
-                    <option value="pending">pending</option><option value="confirmed">confirmed</option><option value="checked_in">checked_in</option><option value="completed">completed</option><option value="cancelled">cancelled</option>
-                  </select>
+                  <AnimatedSelectField
+                    ariaLabel="Edit booking status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={195}
+                    value={editingBooking.status}
+                    onChange={(val) => setEditingBooking({ ...editingBooking, status: val as BookingStatus })}
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'confirmed', label: 'Confirmed' },
+                      { value: 'checked_in', label: 'Checked In' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
-                  <select value={editingBooking.paymentStatus} onChange={(e) => setEditingBooking({ ...editingBooking, paymentStatus: e.target.value as Booking['paymentStatus'] })} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
-                    <option value="unpaid">unpaid</option><option value="paid">paid</option><option value="refunded">refunded</option>
-                  </select>
+                  <AnimatedSelectField
+                    ariaLabel="Edit payment status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={180}
+                    value={editingBooking.paymentStatus}
+                    onChange={(val) => setEditingBooking({ ...editingBooking, paymentStatus: val as Booking['paymentStatus'] })}
+                    options={[
+                      { value: 'unpaid', label: 'Unpaid' },
+                      { value: 'paid', label: 'Paid' },
+                      { value: 'refunded', label: 'Refunded' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Method</label>
@@ -1975,9 +2135,22 @@ export function ManagerPortal() {
                 <button type="button" onClick={() => setInspectingInquiry(null)} className="text-slate-400 cursor-pointer"><X className="h-5 w-5" /></button>
               </div>
               <p className="rounded-xl bg-[#F5F7FA] p-3 text-slate-700">{inspectingInquiry.message}</p>
-              <select value={inquiryStatusDraft} onChange={(e) => setInquiryStatusDraft(e.target.value as Inquiry['status'])} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
-                <option value="new">new</option><option value="contacted">contacted</option><option value="in_progress">in_progress</option><option value="resolved">resolved</option>
-              </select>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Lead Status</label>
+                <AnimatedSelectField
+                  ariaLabel="Inquiry lead status"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={210}
+                  value={inquiryStatusDraft}
+                  onChange={(val) => setInquiryStatusDraft(val as Inquiry['status'])}
+                  options={[
+                    { value: 'new', label: 'New' },
+                    { value: 'contacted', label: 'Contacted' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'resolved', label: 'Resolved' },
+                  ]}
+                />
+              </div>
               <textarea rows={3} value={inquiryNotesDraft} onChange={(e) => setInquiryNotesDraft(e.target.value)} className="w-full rounded border border-slate-200 px-3 py-2" />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setInspectingInquiry(null)} className="rounded-lg border border-slate-300 px-4 py-2 font-bold cursor-pointer">Cancel</button>

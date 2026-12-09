@@ -39,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
+import { AnimatedSelectField, FieldDatePicker } from './AnimatedFormControls.tsx';
 import { MTILogo } from './TopNav.tsx';
 import { AirlineLogo, CountryFlag } from './AirlineLogo.tsx';
 import {
@@ -1406,50 +1407,70 @@ export function AdminDashboard() {
                     className="mti-search-box rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-1.5 text-xs"
                   />
                 </div>
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[148px]"
+                  dropdownMinWidth={175}
                   value={bkStatus}
-                  onChange={(e) => { setBkStatus(e.target.value); setBkPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="pending">Pending</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="checked_in">Checked In</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-                <select
+                  onChange={(val) => { setBkStatus(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Statuses' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'confirmed', label: 'Confirmed' },
+                    { value: 'checked_in', label: 'Checked In' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by service type"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[145px]"
+                  dropdownMinWidth={175}
                   value={bkType}
-                  onChange={(e) => { setBkType(e.target.value); setBkPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Services</option>
-                  <option value="flight">Flight</option>
-                  <option value="hotel">Hotel</option>
-                  <option value="tour">Tour</option>
-                  <option value="package">Package</option>
-                  <option value="giftcard">Gift Card</option>
-                </select>
-                <select
+                  onChange={(val) => { setBkType(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Services' },
+                    { value: 'flight', label: 'Flight' },
+                    { value: 'hotel', label: 'Hotel' },
+                    { value: 'tour', label: 'Tour' },
+                    { value: 'package', label: 'Package' },
+                    { value: 'giftcard', label: 'Gift Card' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by payment status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[150px]"
+                  dropdownMinWidth={175}
                   value={bkPayStatus}
-                  onChange={(e) => { setBkPayStatus(e.target.value); setBkPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Payments</option>
-                  <option value="unpaid">Unpaid</option>
-                  <option value="paid">Paid</option>
-                  <option value="refunded">Refunded</option>
-                </select>
-                <select
+                  onChange={(val) => { setBkPayStatus(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Payments' },
+                    { value: 'unpaid', label: 'Unpaid' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'refunded', label: 'Refunded' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by ticket delivery status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[175px]"
+                  dropdownMinWidth={205}
                   value={bkTicketDelivery}
-                  onChange={(e) => { setBkTicketDelivery(e.target.value); setBkPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Ticket Delivery</option>
-                  <option value="pending">Pending Delivery</option>
-                  <option value="issued">PNR Issued</option>
-                  <option value="delivered">Ticket Delivered</option>
-                </select>
+                  onChange={(val) => { setBkTicketDelivery(val); setBkPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Ticket Delivery' },
+                    { value: 'pending', label: 'Pending Delivery' },
+                    { value: 'issued', label: 'PNR Issued' },
+                    { value: 'delivered', label: 'Ticket Delivered' },
+                  ]}
+                />
               </div>
               <button
                 type="button"
@@ -1521,18 +1542,37 @@ export function AdminDashboard() {
                     setSaving(false);
                   }
                 }}
-                className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs border border-slate-200"
+                className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs border border-slate-200"
               >
                 <input required placeholder="Customer Name" value={newBk.customerName} onChange={(e) => setNewBk({ ...newBk, customerName: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input required type="email" placeholder="Customer Email" value={newBk.customerEmail} onChange={(e) => setNewBk({ ...newBk, customerEmail: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input placeholder="Phone (+880...)" value={newBk.customerPhone} onChange={(e) => setNewBk({ ...newBk, customerPhone: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
-                <select value={newBk.bookingType} onChange={(e) => setNewBk({ ...newBk, bookingType: e.target.value as Booking['bookingType'] })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white">
-                  <option value="flight">Flight</option><option value="hotel">Hotel</option><option value="tour">Tour</option><option value="package">Package</option><option value="giftcard">Gift Card</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Manual booking service type"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={190}
+                  value={newBk.bookingType}
+                  onChange={(val) => setNewBk({ ...newBk, bookingType: val as Booking['bookingType'] })}
+                  options={[
+                    { value: 'flight', label: 'Flight' },
+                    { value: 'hotel', label: 'Hotel' },
+                    { value: 'tour', label: 'Tour' },
+                    { value: 'package', label: 'Package' },
+                    { value: 'giftcard', label: 'Gift Card' },
+                  ]}
+                />
                 <input required placeholder="Booking Title" value={newBk.title} onChange={(e) => setNewBk({ ...newBk, title: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white sm:col-span-2" />
                 <input placeholder="Origin (e.g. DAC)" value={newBk.origin} onChange={(e) => setNewBk({ ...newBk, origin: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input required placeholder="Destination" value={newBk.destination} onChange={(e) => setNewBk({ ...newBk, destination: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
-                <input required type="date" value={newBk.checkInDate} onChange={(e) => setNewBk({ ...newBk, checkInDate: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
+                <FieldDatePicker
+                  variant="travel"
+                  required
+                  value={newBk.checkInDate}
+                  onChange={(iso) => setNewBk({ ...newBk, checkInDate: iso })}
+                  placeholder="Check-in / Departure"
+                  ariaLabel="Manual booking travel date"
+                />
                 <input required type="number" min={1} max={20} placeholder="Travelers" value={newBk.travelersCount} onChange={(e) => setNewBk({ ...newBk, travelersCount: Number(e.target.value) })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input required type="number" min={1} placeholder="USD Amount" value={newBk.baseAmount} onChange={(e) => setNewBk({ ...newBk, baseAmount: Number(e.target.value) })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
                 <input placeholder="Internal Notes" value={newBk.notes} onChange={(e) => setNewBk({ ...newBk, notes: e.target.value })} className="rounded border border-slate-200 px-2.5 py-1.5 bg-white" />
@@ -1615,36 +1655,46 @@ export function AdminDashboard() {
                       </td>
                       <td className="p-2.5 font-extrabold tabular-nums align-top">{formatPrice(b.totalAmount, b.currency)}</td>
                       <td className="p-2.5 align-top">
-                        <select
+                        <AnimatedSelectField
+                          ariaLabel={`Status for ${b.bookingRef}`}
+                          size="sm"
+                          showDescriptionInTrigger={false}
+                          className="w-[132px]"
+                          dropdownMinWidth={165}
                           value={b.status}
-                          onChange={(e) =>
-                            void updateBookingAdmin(b.id, { status: e.target.value as BookingStatus })
+                          onChange={(val) =>
+                            void updateBookingAdmin(b.id, { status: val as BookingStatus })
                               .then(loadAll)
                               .catch((err) => setError(formatUserFacingError(err, 'Failed to update booking status.')))
                           }
-                          className="rounded border border-slate-200 px-2 py-1 font-bold"
-                        >
-                          <option value="pending">pending</option>
-                          <option value="confirmed">confirmed</option>
-                          <option value="checked_in">checked_in</option>
-                          <option value="completed">completed</option>
-                          <option value="cancelled">cancelled</option>
-                        </select>
+                          options={[
+                            { value: 'pending', label: 'Pending' },
+                            { value: 'confirmed', label: 'Confirmed' },
+                            { value: 'checked_in', label: 'Checked In' },
+                            { value: 'completed', label: 'Completed' },
+                            { value: 'cancelled', label: 'Cancelled' },
+                          ]}
+                        />
                       </td>
                       <td className="p-2.5 align-top space-y-1.5">
-                        <select
+                        <AnimatedSelectField
+                          ariaLabel={`Payment status for ${b.bookingRef}`}
+                          size="sm"
+                          showDescriptionInTrigger={false}
+                          className="w-[125px]"
+                          dropdownMinWidth={155}
                           value={b.paymentStatus}
-                          onChange={(e) =>
-                            void updateBookingAdmin(b.id, { paymentStatus: e.target.value as Booking['paymentStatus'] })
+                          onChange={(val) =>
+                            void updateBookingAdmin(b.id, { paymentStatus: val as Booking['paymentStatus'] })
                               .then(loadAll)
                               .catch((err) => setError(formatUserFacingError(err, 'Failed to update payment status.')))
                           }
-                          className="rounded border border-slate-200 px-2 py-1 font-bold"
-                        >
-                          <option value="unpaid">unpaid</option>
-                          <option value="paid">paid</option>
-                          <option value="refunded">refunded</option>
-                        </select>
+                          options={[
+                            { value: 'unpaid', label: 'Unpaid' },
+                            { value: 'paid', label: 'Paid' },
+                            { value: 'refunded', label: 'Refunded' },
+                          ]}
+                        />
                         <div className="flex items-center gap-1.5">
                           <PaymentLogo id={resolvePaymentBrandKey(b.paymentMethod)} size="sm" />
                         </div>
@@ -1900,29 +1950,39 @@ export function AdminDashboard() {
                       className="mti-search-box rounded-lg border border-slate-200 bg-white pl-9 pr-3 py-1.5 text-xs w-64"
                     />
                   </div>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Filter ledger by payment status"
+                    size="sm"
+                    showDescriptionInTrigger={false}
+                    className="w-[185px]"
+                    dropdownMinWidth={210}
                     value={payStatusFilter}
-                    onChange={(e) => { setPayStatusFilter(e.target.value as 'all' | 'paid' | 'unpaid' | 'refunded'); setPayPage(1); }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                  >
-                    <option value="all">All Payment Statuses</option>
-                    <option value="paid">Paid</option>
-                    <option value="unpaid">Unpaid</option>
-                    <option value="refunded">Refunded</option>
-                  </select>
-                  <select
+                    onChange={(val) => { setPayStatusFilter(val as 'all' | 'paid' | 'unpaid' | 'refunded'); setPayPage(1); }}
+                    options={[
+                      { value: 'all', label: 'All Payment Statuses' },
+                      { value: 'paid', label: 'Paid' },
+                      { value: 'unpaid', label: 'Unpaid' },
+                      { value: 'refunded', label: 'Refunded' },
+                    ]}
+                  />
+                  <AnimatedSelectField
+                    ariaLabel="Filter ledger by payment channel"
+                    size="sm"
+                    showDescriptionInTrigger={false}
+                    className="w-[235px]"
+                    dropdownMinWidth={260}
                     value={payChannelFilter}
-                    onChange={(e) => { setPayChannelFilter(e.target.value); setPayPage(1); }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                  >
-                    <option value="all">All Channels</option>
-                    <option value="card">Cards (VISA / MC / AMEX / Any Card)</option>
-                    <option value="bkash">bKash</option>
-                    <option value="nagad">Nagad</option>
-                    <option value="other_mfs">Other MFS (Rocket / Upay / Tap)</option>
-                    <option value="bank">Bank / NPSB / Net Banking</option>
-                    <option value="emi">0% EMI</option>
-                  </select>
+                    onChange={(val) => { setPayChannelFilter(val); setPayPage(1); }}
+                    options={[
+                      { value: 'all', label: 'All Channels' },
+                      { value: 'card', label: 'Cards (VISA / MC / AMEX / Any Card)' },
+                      { value: 'bkash', label: 'bKash' },
+                      { value: 'nagad', label: 'Nagad' },
+                      { value: 'other_mfs', label: 'Other MFS (Rocket / Upay / Tap)' },
+                      { value: 'bank', label: 'Bank / NPSB / Net Banking' },
+                      { value: 'emi', label: '0% EMI' },
+                    ]}
+                  />
                 </div>
                 <span className="text-[11px] font-semibold text-slate-500">
                   {pagedPayments.totalItems} matching transaction{pagedPayments.totalItems === 1 ? '' : 's'}
@@ -2111,34 +2171,42 @@ export function AdminDashboard() {
                   ))}
                 </div>
 
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter manual flights by airline"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[175px]"
+                  dropdownMinWidth={220}
                   value={fltAirline}
-                  onChange={(e) => {
-                    setFltAirline(e.target.value);
+                  onChange={(val) => {
+                    setFltAirline(val);
                     setFltPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Airlines</option>
-                  {airlineOptions.map((air) => (
-                    <option key={air} value={air}>{air}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: 'all', label: 'All Airlines' },
+                    ...airlineOptions.map((air) => ({ value: air, label: air })),
+                  ]}
+                />
 
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter manual flights by cabin"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[165px]"
+                  dropdownMinWidth={205}
                   value={fltCabin}
-                  onChange={(e) => {
-                    setFltCabin(e.target.value);
+                  onChange={(val) => {
+                    setFltCabin(val);
                     setFltPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Cabins</option>
-                  <option value="ECO">Economy (ECO)</option>
-                  <option value="PEC">Premium Economy (PEC)</option>
-                  <option value="BUS">Business (BUS)</option>
-                  <option value="FST">First Class (FST)</option>
-                </select>
+                  options={[
+                    { value: 'all', label: 'All Cabins' },
+                    { value: 'ECO', label: 'Economy (ECO)' },
+                    { value: 'PEC', label: 'Premium Economy (PEC)' },
+                    { value: 'BUS', label: 'Business (BUS)' },
+                    { value: 'FST', label: 'First Class (FST)' },
+                  ]}
+                />
 
                 <input
                   type="text"
@@ -2315,17 +2383,20 @@ export function AdminDashboard() {
             )}
 
             {showFlightForm && (
-              <form onSubmit={handleSaveFlight} className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs border border-slate-200">
+              <form onSubmit={handleSaveFlight} className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs border border-slate-200">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Route Scope</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Route scope"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={205}
                     value={flightForm.flightScope}
-                    onChange={(e) => setFlightForm({ ...flightForm, flightScope: e.target.value as FlightScope })}
-                    className="w-full rounded border border-slate-200 px-3 py-2 bg-white font-bold"
-                  >
-                    <option value="domestic">Domestic Flight</option>
-                    <option value="international">International Flight</option>
-                  </select>
+                    onChange={(val) => setFlightForm({ ...flightForm, flightScope: val as FlightScope })}
+                    options={[
+                      { value: 'domestic', label: 'Domestic Flight' },
+                      { value: 'international', label: 'International Flight' },
+                    ]}
+                  />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-600 mb-1">IATA Airline (Official Logo &amp; Code)</label>
@@ -2411,12 +2482,19 @@ export function AdminDashboard() {
 
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Cabin Class</label>
-                  <select value={flightForm.cabinClass} onChange={(e) => setFlightForm({ ...flightForm, cabinClass: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2 bg-white">
-                    <option value="ECO">Economy (ECO)</option>
-                    <option value="PEC">Premium Economy (PEC)</option>
-                    <option value="BUS">Business (BUS)</option>
-                    <option value="FST">First Class (FST)</option>
-                  </select>
+                  <AnimatedSelectField
+                    ariaLabel="Flight cabin class"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={210}
+                    value={flightForm.cabinClass}
+                    onChange={(val) => setFlightForm({ ...flightForm, cabinClass: val })}
+                    options={[
+                      { value: 'ECO', label: 'Economy (ECO)' },
+                      { value: 'PEC', label: 'Premium Economy (PEC)' },
+                      { value: 'BUS', label: 'Business (BUS)' },
+                      { value: 'FST', label: 'First Class (FST)' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Base Fare (USD)</label>
@@ -2636,7 +2714,7 @@ export function AdminDashboard() {
 
         {/* TAB 3: TOURS & PACKAGES */}
         {tab === 'packages' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
                 <input
@@ -2646,29 +2724,39 @@ export function AdminDashboard() {
                   placeholder="Search tours & packages..."
                   className="mti-search-box rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
                 />
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter packages by category"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[170px]"
+                  dropdownMinWidth={205}
                   value={pkgCategory}
-                  onChange={(e) => { setPkgCategory(e.target.value); setPkgPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Categories</option>
-                  <option value="honeymoon">Honeymoon</option>
-                  <option value="tour_attraction">Tour Attraction</option>
-                  <option value="tour_adventure">Tour Adventure</option>
-                  <option value="tour_dayout">Tour Day Out</option>
-                  <option value="corporate_retreat">Corporate Retreat</option>
-                  <option value="flight_bundle">Flight Bundle</option>
-                  <option value="hotel_stay">Hotel Stay</option>
-                </select>
-                <select
+                  onChange={(val) => { setPkgCategory(val); setPkgPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Categories' },
+                    { value: 'honeymoon', label: 'Honeymoon' },
+                    { value: 'tour_attraction', label: 'Tour Attraction' },
+                    { value: 'tour_adventure', label: 'Tour Adventure' },
+                    { value: 'tour_dayout', label: 'Tour Day Out' },
+                    { value: 'corporate_retreat', label: 'Corporate Retreat' },
+                    { value: 'flight_bundle', label: 'Flight Bundle' },
+                    { value: 'hotel_stay', label: 'Hotel Stay' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter packages by visibility"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={180}
                   value={pkgStatusFilter}
-                  onChange={(e) => { setPkgStatusFilter(e.target.value); setPkgPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Visibility</option>
-                  <option value="active">Active Only</option>
-                  <option value="hidden">Hidden Only</option>
-                </select>
+                  onChange={(val) => { setPkgStatusFilter(val); setPkgPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Visibility' },
+                    { value: 'active', label: 'Active Only' },
+                    { value: 'hidden', label: 'Hidden Only' },
+                  ]}
+                />
               </div>
               <button
                 type="button"
@@ -2700,36 +2788,45 @@ export function AdminDashboard() {
             </div>
 
             {showPkgForm && (
-              <form onSubmit={handleSavePackage} className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
+              <form onSubmit={handleSavePackage} className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
                 <input required placeholder="Code (e.g. CXB-3D)" value={pkgForm.code} onChange={(e) => setPkgForm({ ...pkgForm, code: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white uppercase" />
                 <input required placeholder="Title" value={pkgForm.title} onChange={(e) => setPkgForm({ ...pkgForm, title: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-2" />
-                <select value={pkgForm.category} onChange={(e) => setPkgForm({ ...pkgForm, category: e.target.value as PackageCategory })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="honeymoon">Honeymoon</option>
-                  <option value="tour_attraction">Tour Attraction</option>
-                  <option value="tour_adventure">Tour Adventure</option>
-                  <option value="tour_dayout">Tour Day Out</option>
-                  <option value="corporate_retreat">Corporate Retreat</option>
-                  <option value="flight_bundle">Flight Bundle</option>
-                  <option value="hotel_stay">Hotel Stay</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Package category"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={210}
+                  value={pkgForm.category}
+                  onChange={(val) => setPkgForm({ ...pkgForm, category: val as PackageCategory })}
+                  options={[
+                    { value: 'honeymoon', label: 'Honeymoon' },
+                    { value: 'tour_attraction', label: 'Tour Attraction' },
+                    { value: 'tour_adventure', label: 'Tour Adventure' },
+                    { value: 'tour_dayout', label: 'Tour Day Out' },
+                    { value: 'corporate_retreat', label: 'Corporate Retreat' },
+                    { value: 'flight_bundle', label: 'Flight Bundle' },
+                    { value: 'hotel_stay', label: 'Hotel Stay' },
+                  ]}
+                />
                 <input placeholder="Origin (e.g. DAC)" value={pkgForm.origin} onChange={(e) => setPkgForm({ ...pkgForm, origin: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input required placeholder="Destination" value={pkgForm.destination} onChange={(e) => setPkgForm({ ...pkgForm, destination: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input required type="number" min={1} placeholder="Duration Days" value={pkgForm.durationDays} onChange={(e) => setPkgForm({ ...pkgForm, durationDays: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input required type="number" min={0} placeholder="USD Base Price" value={pkgForm.basePrice} onChange={(e) => setPkgForm({ ...pkgForm, basePrice: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input required type="number" min={0} placeholder="Available Slots" value={pkgForm.availableSlots} onChange={(e) => setPkgForm({ ...pkgForm, availableSlots: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input placeholder="Timing Info (e.g. 9:00 AM - 6:00 PM)" value={pkgForm.timingInfo} onChange={(e) => setPkgForm({ ...pkgForm, timingInfo: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Preset gallery image"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={240}
+                  placeholder="Choose Preset Gallery Image..."
                   value={PRESET_GALLERY_IMAGES.some((g) => g.url === pkgForm.imageUrl) ? pkgForm.imageUrl : ''}
-                  onChange={(e) => {
-                    if (e.target.value) setPkgForm({ ...pkgForm, imageUrl: e.target.value });
+                  onChange={(val) => {
+                    if (val) setPkgForm({ ...pkgForm, imageUrl: val });
                   }}
-                  className="rounded border border-slate-200 px-3 py-2 bg-white"
-                >
-                  <option value="">Choose Preset Gallery Image...</option>
-                  {PRESET_GALLERY_IMAGES.map((g) => (
-                    <option key={g.url} value={g.url}>{g.label}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: 'Choose Preset Gallery Image...' },
+                    ...PRESET_GALLERY_IMAGES.map((g) => ({ value: g.url, label: g.label })),
+                  ]}
+                />
                 <input placeholder="Custom Image URL" value={pkgForm.imageUrl} onChange={(e) => setPkgForm({ ...pkgForm, imageUrl: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <textarea rows={2} placeholder="Description" value={pkgForm.description} onChange={(e) => setPkgForm({ ...pkgForm, description: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-3" />
                 <input placeholder="Inclusions (comma-separated)" value={pkgForm.inclusions} onChange={(e) => setPkgForm({ ...pkgForm, inclusions: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-3" />
@@ -2863,7 +2960,7 @@ export function AdminDashboard() {
 
         {/* TAB 4: DEALS & COUPONS */}
         {tab === 'promotions' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-2">
                 <input
@@ -2873,36 +2970,51 @@ export function AdminDashboard() {
                   placeholder="Search promo code or title..."
                   className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
                 />
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter promotions by section"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={185}
                   value={promoSection}
-                  onChange={(e) => { setPromoSection(e.target.value); setPromoPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Sections</option>
-                  <option value="hot_deal">Hot Deal</option>
-                  <option value="special_offer">Special Offer</option>
-                </select>
-                <select
+                  onChange={(val) => { setPromoSection(val); setPromoPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Sections' },
+                    { value: 'hot_deal', label: 'Hot Deal' },
+                    { value: 'special_offer', label: 'Special Offer' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter promotions by category"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[160px]"
+                  dropdownMinWidth={185}
                   value={promoCategory}
-                  onChange={(e) => { setPromoCategory(e.target.value); setPromoPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Categories</option>
-                  <option value="flight">Flight</option>
-                  <option value="hotel">Hotel</option>
-                  <option value="tour">Tour</option>
-                  <option value="visa">Visa</option>
-                  <option value="other">Other</option>
-                </select>
-                <select
+                  onChange={(val) => { setPromoCategory(val); setPromoPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Categories' },
+                    { value: 'flight', label: 'Flight' },
+                    { value: 'hotel', label: 'Hotel' },
+                    { value: 'tour', label: 'Tour' },
+                    { value: 'visa', label: 'Visa' },
+                    { value: 'other', label: 'Other' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter promotions by visibility"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[175px]"
+                  dropdownMinWidth={205}
                   value={promoVisibility}
-                  onChange={(e) => { setPromoVisibility(e.target.value as 'all' | 'public' | 'secret'); setPromoPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Visibility</option>
-                  <option value="public">Public Storefront</option>
-                  <option value="secret">Secret VIP Only</option>
-                </select>
+                  onChange={(val) => { setPromoVisibility(val as 'all' | 'public' | 'secret'); setPromoPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Visibility' },
+                    { value: 'public', label: 'Public Storefront' },
+                    { value: 'secret', label: 'Secret VIP Only' },
+                  ]}
+                />
               </div>
               <button
                 type="button"
@@ -2934,18 +3046,45 @@ export function AdminDashboard() {
             </div>
 
             {showPromoForm && (
-              <form onSubmit={handleSavePromo} className="rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
+              <form onSubmit={handleSavePromo} className="mti-panel-enter rounded-xl bg-[#F5F7FA] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border border-slate-200">
                 <input required placeholder="Promo Code (MTIINTL)" value={promoForm.code} onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white font-mono uppercase" />
                 <input required placeholder="Title" value={promoForm.title} onChange={(e) => setPromoForm({ ...promoForm, title: e.target.value })} className="rounded border border-slate-200 px-3 py-2 bg-white sm:col-span-2" />
-                <select value={promoForm.section} onChange={(e) => setPromoForm({ ...promoForm, section: e.target.value as Promotion['section'] })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="hot_deal">Hot Deal</option><option value="special_offer">Special Offer</option>
-                </select>
-                <select value={promoForm.category} onChange={(e) => setPromoForm({ ...promoForm, category: e.target.value as Promotion['category'] })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="flight">Flight</option><option value="hotel">Hotel</option><option value="tour">Tour</option><option value="visa">Visa</option><option value="other">Other</option>
-                </select>
-                <select value={promoForm.discountType} onChange={(e) => setPromoForm({ ...promoForm, discountType: e.target.value as Promotion['discountType'] })} className="rounded border border-slate-200 px-3 py-2 bg-white">
-                  <option value="percent">Percent (%)</option><option value="flat">Flat (USD)</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Promotion section"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={190}
+                  value={promoForm.section}
+                  onChange={(val) => setPromoForm({ ...promoForm, section: val as Promotion['section'] })}
+                  options={[
+                    { value: 'hot_deal', label: 'Hot Deal' },
+                    { value: 'special_offer', label: 'Special Offer' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Promotion category"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={180}
+                  value={promoForm.category}
+                  onChange={(val) => setPromoForm({ ...promoForm, category: val as Promotion['category'] })}
+                  options={[
+                    { value: 'flight', label: 'Flight' },
+                    { value: 'hotel', label: 'Hotel' },
+                    { value: 'tour', label: 'Tour' },
+                    { value: 'visa', label: 'Visa' },
+                    { value: 'other', label: 'Other' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Promotion discount type"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={180}
+                  value={promoForm.discountType}
+                  onChange={(val) => setPromoForm({ ...promoForm, discountType: val as Promotion['discountType'] })}
+                  options={[
+                    { value: 'percent', label: 'Percent (%)' },
+                    { value: 'flat', label: 'Flat (USD)' },
+                  ]}
+                />
                 <input required type="number" step="0.1" placeholder="Discount Value" value={promoForm.discountValue} onChange={(e) => setPromoForm({ ...promoForm, discountValue: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input type="number" placeholder="Min Spend USD" value={promoForm.minSpend} onChange={(e) => setPromoForm({ ...promoForm, minSpend: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
                 <input type="number" placeholder="Max Discount USD" value={promoForm.maxDiscount} onChange={(e) => setPromoForm({ ...promoForm, maxDiscount: Number(e.target.value) })} className="rounded border border-slate-200 px-3 py-2 bg-white" />
@@ -3163,15 +3302,20 @@ export function AdminDashboard() {
                   placeholder="Search country or visa type..."
                   className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
                 />
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter visa countries by status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={185}
                   value={visaStatusFilter}
-                  onChange={(e) => { setVisaStatusFilter(e.target.value); setVisaPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Countries</option>
-                  <option value="active">Active Only</option>
-                  <option value="paused">Paused Only</option>
-                </select>
+                  onChange={(val) => { setVisaStatusFilter(val); setVisaPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Countries' },
+                    { value: 'active', label: 'Active Only' },
+                    { value: 'paused', label: 'Paused Only' },
+                  ]}
+                />
               </div>
               <button
                 type="button"
@@ -3315,17 +3459,22 @@ export function AdminDashboard() {
                 placeholder="Search customer, phone, country, or message..."
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
               />
-              <select
+              <AnimatedSelectField
+                ariaLabel="Filter inquiries by status"
+                size="sm"
+                showDescriptionInTrigger={false}
+                className="w-[150px]"
+                dropdownMinWidth={180}
                 value={inqStatus}
-                onChange={(e) => { setInqStatus(e.target.value); setInqPage(1); }}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-              >
-                <option value="all">All Leads</option>
-                <option value="new">New</option>
-                <option value="contacted">Contacted</option>
-                <option value="in_progress">In Progress</option>
-                <option value="resolved">Resolved</option>
-              </select>
+                onChange={(val) => { setInqStatus(val); setInqPage(1); }}
+                options={[
+                  { value: 'all', label: 'All Leads' },
+                  { value: 'new', label: 'New' },
+                  { value: 'contacted', label: 'Contacted' },
+                  { value: 'in_progress', label: 'In Progress' },
+                  { value: 'resolved', label: 'Resolved' },
+                ]}
+              />
             </div>
 
             <div className="overflow-x-auto">
@@ -3357,20 +3506,25 @@ export function AdminDashboard() {
                         {inq.adminNotes && <p className="text-[10px] text-emerald-700 truncate">Staff Note: {inq.adminNotes}</p>}
                       </td>
                       <td className="p-2.5">
-                        <select
+                        <AnimatedSelectField
+                          ariaLabel={`Lead status for ${inq.name}`}
+                          size="sm"
+                          showDescriptionInTrigger={false}
+                          className="w-[140px]"
+                          dropdownMinWidth={175}
                           value={inq.status}
-                          onChange={(e) =>
-                            void updateInquiryAdmin(inq.id, { status: e.target.value as Inquiry['status'] })
+                          onChange={(val) =>
+                            void updateInquiryAdmin(inq.id, { status: val as Inquiry['status'] })
                               .then(loadAll)
                               .catch((err) => setError(formatUserFacingError(err, 'Failed to update lead status.')))
                           }
-                          className="rounded border border-slate-200 px-2 py-1 font-bold"
-                        >
-                          <option value="new">new</option>
-                          <option value="contacted">contacted</option>
-                          <option value="in_progress">in_progress</option>
-                          <option value="resolved">resolved</option>
-                        </select>
+                          options={[
+                            { value: 'new', label: 'New' },
+                            { value: 'contacted', label: 'Contacted' },
+                            { value: 'in_progress', label: 'In Progress' },
+                            { value: 'resolved', label: 'Resolved' },
+                          ]}
+                        />
                       </td>
                       <td className="p-2.5 text-right space-x-2 whitespace-nowrap">
                         <button
@@ -3426,15 +3580,20 @@ export function AdminDashboard() {
                   placeholder="Search reviewer, property, comment..."
                   className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
                 />
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter reviews by visibility"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={185}
                   value={revStatus}
-                  onChange={(e) => { setRevStatus(e.target.value); setRevPage(1); }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Reviews</option>
-                  <option value="published">Published</option>
-                  <option value="hidden">Hidden</option>
-                </select>
+                  onChange={(val) => { setRevStatus(val); setRevPage(1); }}
+                  options={[
+                    { value: 'all', label: 'All Reviews' },
+                    { value: 'published', label: 'Published' },
+                    { value: 'hidden', label: 'Hidden' },
+                  ]}
+                />
               </div>
               <span className="text-xs font-bold text-slate-500">Customer Review Moderation Queue</span>
             </div>
@@ -3580,14 +3739,17 @@ export function AdminDashboard() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Assigned Role</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Assigned staff or manager role"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={240}
                     value={inviteForm.role}
-                    onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as 'staff' | 'manager' })}
-                    className="w-full rounded border border-slate-200 px-3 py-2 bg-white font-bold text-[#00026E]"
-                  >
-                    <option value="staff">Staff (Ticketing &amp; Support Desk)</option>
-                    <option value="manager">Manager (Operations &amp; Catalog)</option>
-                  </select>
+                    onChange={(val) => setInviteForm({ ...inviteForm, role: val as 'staff' | 'manager' })}
+                    options={[
+                      { value: 'staff', label: 'Staff', description: 'Ticketing & Support Desk' },
+                      { value: 'manager', label: 'Manager', description: 'Operations & Catalog' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Branch / Dept</label>
@@ -3690,26 +3852,36 @@ export function AdminDashboard() {
                 placeholder="Search users by name, email, role..."
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
               />
-              <select
+              <AnimatedSelectField
+                ariaLabel="Filter users by role"
+                size="sm"
+                showDescriptionInTrigger={false}
+                className="w-[150px]"
+                dropdownMinWidth={180}
                 value={usrRoleFilter}
-                onChange={(e) => { setUsrRoleFilter(e.target.value); setUsrPage(1); }}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-              >
-                <option value="all">All Roles</option>
-                <option value="customer">Customer</option>
-                <option value="staff">Staff</option>
-                <option value="manager">Manager</option>
-                <option value="admin">Admin</option>
-              </select>
-              <select
+                onChange={(val) => { setUsrRoleFilter(val); setUsrPage(1); }}
+                options={[
+                  { value: 'all', label: 'All Roles' },
+                  { value: 'customer', label: 'Customer' },
+                  { value: 'staff', label: 'Staff' },
+                  { value: 'manager', label: 'Manager' },
+                  { value: 'admin', label: 'Admin' },
+                ]}
+              />
+              <AnimatedSelectField
+                ariaLabel="Filter users by status"
+                size="sm"
+                showDescriptionInTrigger={false}
+                className="w-[155px]"
+                dropdownMinWidth={180}
                 value={usrStatusFilter}
-                onChange={(e) => { setUsrStatusFilter(e.target.value); setUsrPage(1); }}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-              >
-                <option value="all">All Statuses</option>
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
-              </select>
+                onChange={(val) => { setUsrStatusFilter(val); setUsrPage(1); }}
+                options={[
+                  { value: 'all', label: 'All Statuses' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'suspended', label: 'Suspended' },
+                ]}
+              />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -3730,21 +3902,29 @@ export function AdminDashboard() {
                         <p className="text-[11px] text-slate-500">{u.email}</p>
                       </td>
                       <td className="p-2.5">
-                        <select
-                          disabled={!isAdmin}
-                          value={u.loyaltyTier || 'Bronze'}
-                          onChange={(e) =>
-                            void updateUserRoleAndStatusAdmin(u, { loyaltyTier: e.target.value as LoyaltyTier })
-                              .then(loadAll)
-                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update loyalty tier.')))
-                          }
-                          className="rounded border border-slate-200 px-2 py-1 font-bold"
-                        >
-                          <option value="Bronze">Bronze</option>
-                          <option value="Silver">Silver</option>
-                          <option value="Gold">Gold</option>
-                          <option value="Platinum">Platinum</option>
-                        </select>
+                        {isAdmin ? (
+                          <AnimatedSelectField
+                            ariaLabel={`Loyalty tier for ${u.displayName}`}
+                            size="sm"
+                            showDescriptionInTrigger={false}
+                            className="w-[125px]"
+                            dropdownMinWidth={155}
+                            value={u.loyaltyTier || 'Bronze'}
+                            onChange={(val) =>
+                              void updateUserRoleAndStatusAdmin(u, { loyaltyTier: val as LoyaltyTier })
+                                .then(loadAll)
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to update loyalty tier.')))
+                            }
+                            options={[
+                              { value: 'Bronze', label: 'Bronze' },
+                              { value: 'Silver', label: 'Silver' },
+                              { value: 'Gold', label: 'Gold' },
+                              { value: 'Platinum', label: 'Platinum' },
+                            ]}
+                          />
+                        ) : (
+                          <span className="font-bold text-slate-700">{u.loyaltyTier || 'Bronze'}</span>
+                        )}
                       </td>
                       <td className="p-2.5">
                         <div className="inline-flex items-center gap-1.5">
@@ -3777,21 +3957,29 @@ export function AdminDashboard() {
                         </div>
                       </td>
                       <td className="p-2.5">
-                        <select
-                          disabled={!isAdmin}
-                          value={u.role}
-                          onChange={(e) =>
-                            void updateUserRoleAndStatusAdmin(u, { role: e.target.value as UserRole })
-                              .then(loadAll)
-                              .catch((err) => setError(formatUserFacingError(err, 'Failed to update user role.')))
-                          }
-                          className="rounded border border-slate-200 px-2 py-1 font-bold"
-                        >
-                          <option value="customer">customer</option>
-                          <option value="staff">staff</option>
-                          <option value="manager">manager</option>
-                          <option value="admin">admin</option>
-                        </select>
+                        {isAdmin ? (
+                          <AnimatedSelectField
+                            ariaLabel={`Role for ${u.displayName}`}
+                            size="sm"
+                            showDescriptionInTrigger={false}
+                            className="w-[130px]"
+                            dropdownMinWidth={160}
+                            value={u.role}
+                            onChange={(val) =>
+                              void updateUserRoleAndStatusAdmin(u, { role: val as UserRole })
+                                .then(loadAll)
+                                .catch((err) => setError(formatUserFacingError(err, 'Failed to update user role.')))
+                            }
+                            options={[
+                              { value: 'customer', label: 'Customer' },
+                              { value: 'staff', label: 'Staff' },
+                              { value: 'manager', label: 'Manager' },
+                              { value: 'admin', label: 'Admin' },
+                            ]}
+                          />
+                        ) : (
+                          <span className="font-bold uppercase text-slate-700">{u.role}</span>
+                        )}
                       </td>
                       <td className="p-2.5">
                         <button
@@ -3964,31 +4152,37 @@ export function AdminDashboard() {
                   </label>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Max Multi-City Flight Legs</label>
-                    <select
-                      value={settingsDraft.multiCityMaxLegs ?? 4}
-                      onChange={(e) => setSettingsDraft({ ...settingsDraft, multiCityMaxLegs: Number(e.target.value) })}
-                      className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                    >
-                      <option value={2}>2 Legs (1 Extra City)</option>
-                      <option value={3}>3 Legs (2 Extra Cities)</option>
-                      <option value={4}>4 Legs (3 Extra Cities)</option>
-                    </select>
+                    <AnimatedSelectField
+                      ariaLabel="Max Multi-City Flight Legs"
+                      showDescriptionInTrigger={false}
+                      dropdownMinWidth={220}
+                      value={String(settingsDraft.multiCityMaxLegs ?? 4)}
+                      onChange={(val) => setSettingsDraft({ ...settingsDraft, multiCityMaxLegs: Number(val) })}
+                      options={[
+                        { value: '2', label: '2 Legs (1 Extra City)' },
+                        { value: '3', label: '3 Legs (2 Extra Cities)' },
+                        { value: '4', label: '4 Legs (3 Extra Cities)' },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Default GDS RBD Sort Order</label>
-                    <select
+                    <AnimatedSelectField
+                      ariaLabel="Default GDS RBD Sort Order"
+                      showDescriptionInTrigger={false}
+                      dropdownMinWidth={260}
                       value={settingsDraft.gdsDefaultSortOrder ?? 'lowest_first'}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         setSettingsDraft({
                           ...settingsDraft,
-                          gdsDefaultSortOrder: e.target.value as 'lowest_first' | 'cabin_order',
+                          gdsDefaultSortOrder: val as 'lowest_first' | 'cabin_order',
                         })
                       }
-                      className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                    >
-                      <option value="lowest_first">Lowest Fare First (Recommended)</option>
-                      <option value="cabin_order">Cabin Order (ECO → PEC → BUS → FST)</option>
-                    </select>
+                      options={[
+                        { value: 'lowest_first', label: 'Lowest Fare First (Recommended)' },
+                        { value: 'cabin_order', label: 'Cabin Order (ECO → PEC → BUS → FST)' },
+                      ]}
+                    />
                   </div>
                 </div>
               </div>
@@ -4112,10 +4306,17 @@ export function AdminDashboard() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Default Currency</label>
-                    <select value={settingsDraft.defaultCurrency} onChange={(e) => setSettingsDraft({ ...settingsDraft, defaultCurrency: e.target.value })} className="w-full rounded border border-slate-200 px-3 py-2">
-                      <option value="BDT">BDT</option>
-                      <option value="USD">USD</option>
-                    </select>
+                    <AnimatedSelectField
+                      ariaLabel="Default Currency"
+                      showDescriptionInTrigger={false}
+                      dropdownMinWidth={160}
+                      value={settingsDraft.defaultCurrency}
+                      onChange={(val) => setSettingsDraft({ ...settingsDraft, defaultCurrency: val })}
+                      options={[
+                        { value: 'BDT', label: 'BDT' },
+                        { value: 'USD', label: 'USD' },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">1 USD = ? BDT</label>
@@ -4240,7 +4441,7 @@ export function AdminDashboard() {
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
             <form
               onSubmit={handleDeliverTicket}
-              className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8"
+              className="mti-modal-enter w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8"
             >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2.5">
@@ -4344,48 +4545,57 @@ export function AdminDashboard() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Ticket Delivery Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Ticket delivery status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={220}
                     value={deliveryForm.ticketDeliveryStatus}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setDeliveryForm({
                         ...deliveryForm,
-                        ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']>,
+                        ticketDeliveryStatus: val as NonNullable<Booking['ticketDeliveryStatus']>,
                       })
                     }
-                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                  >
-                    <option value="pending">pending</option>
-                    <option value="issued">issued</option>
-                    <option value="delivered">delivered (visible to traveler)</option>
-                  </select>
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'issued', label: 'PNR Issued' },
+                      { value: 'delivered', label: 'Delivered', description: 'Visible to traveler' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Booking status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={190}
                     value={deliveryForm.status}
-                    onChange={(e) => setDeliveryForm({ ...deliveryForm, status: e.target.value as BookingStatus })}
-                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                  >
-                    <option value="pending">pending</option>
-                    <option value="confirmed">confirmed</option>
-                    <option value="checked_in">checked_in</option>
-                    <option value="completed">completed</option>
-                    <option value="cancelled">cancelled</option>
-                  </select>
+                    onChange={(val) => setDeliveryForm({ ...deliveryForm, status: val as BookingStatus })}
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'confirmed', label: 'Confirmed' },
+                      { value: 'checked_in', label: 'Checked In' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Payment status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={180}
                     value={deliveryForm.paymentStatus}
-                    onChange={(e) =>
-                      setDeliveryForm({ ...deliveryForm, paymentStatus: e.target.value as Booking['paymentStatus'] })
+                    onChange={(val) =>
+                      setDeliveryForm({ ...deliveryForm, paymentStatus: val as Booking['paymentStatus'] })
                     }
-                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                  >
-                    <option value="unpaid">unpaid</option>
-                    <option value="paid">paid</option>
-                    <option value="refunded">refunded</option>
-                  </select>
+                    options={[
+                      { value: 'unpaid', label: 'Unpaid' },
+                      { value: 'paid', label: 'Paid' },
+                      { value: 'refunded', label: 'Refunded' },
+                    ]}
+                  />
                 </div>
                 <div className="sm:col-span-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4529,20 +4739,24 @@ export function AdminDashboard() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Delivery Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Edit delivery status"
+                    size="sm"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={185}
                     value={editingBooking.ticketDeliveryStatus || 'pending'}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditingBooking({
                         ...editingBooking,
-                        ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']>,
+                        ticketDeliveryStatus: val as NonNullable<Booking['ticketDeliveryStatus']>,
                       })
                     }
-                    className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-bold"
-                  >
-                    <option value="pending">pending</option>
-                    <option value="issued">issued</option>
-                    <option value="delivered">delivered</option>
-                  </select>
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'issued', label: 'PNR Issued' },
+                      { value: 'delivered', label: 'Delivered' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Origin</label>
@@ -4554,7 +4768,14 @@ export function AdminDashboard() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Check-in / Departure</label>
-                  <input required type="date" value={editingBooking.checkInDate.slice(0, 10)} onChange={(e) => setEditingBooking({ ...editingBooking, checkInDate: e.target.value })} className="w-full rounded border border-slate-200 px-2.5 py-1.5" />
+                  <FieldDatePicker
+                    variant="travel"
+                    required
+                    value={editingBooking.checkInDate.slice(0, 10)}
+                    onChange={(iso) => setEditingBooking({ ...editingBooking, checkInDate: iso })}
+                    placeholder="Check-in / Departure"
+                    ariaLabel="Edit booking travel date"
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Travelers</label>
@@ -4582,21 +4803,37 @@ export function AdminDashboard() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
-                  <select value={editingBooking.status} onChange={(e) => setEditingBooking({ ...editingBooking, status: e.target.value as BookingStatus })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-bold">
-                    <option value="pending">pending</option>
-                    <option value="confirmed">confirmed</option>
-                    <option value="checked_in">checked_in</option>
-                    <option value="completed">completed</option>
-                    <option value="cancelled">cancelled</option>
-                  </select>
+                  <AnimatedSelectField
+                    ariaLabel="Edit booking status"
+                    size="sm"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={185}
+                    value={editingBooking.status}
+                    onChange={(val) => setEditingBooking({ ...editingBooking, status: val as BookingStatus })}
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'confirmed', label: 'Confirmed' },
+                      { value: 'checked_in', label: 'Checked In' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
-                  <select value={editingBooking.paymentStatus} onChange={(e) => setEditingBooking({ ...editingBooking, paymentStatus: e.target.value as Booking['paymentStatus'] })} className="w-full rounded border border-slate-200 px-2.5 py-1.5 font-bold">
-                    <option value="unpaid">unpaid</option>
-                    <option value="paid">paid</option>
-                    <option value="refunded">refunded</option>
-                  </select>
+                  <AnimatedSelectField
+                    ariaLabel="Edit payment status"
+                    size="sm"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={175}
+                    value={editingBooking.paymentStatus}
+                    onChange={(val) => setEditingBooking({ ...editingBooking, paymentStatus: val as Booking['paymentStatus'] })}
+                    options={[
+                      { value: 'unpaid', label: 'Unpaid' },
+                      { value: 'paid', label: 'Paid' },
+                      { value: 'refunded', label: 'Refunded' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Method</label>
@@ -4682,7 +4919,7 @@ export function AdminDashboard() {
         {/* MODAL: PRINTABLE E-TICKET / INVOICE */}
         {ticketBooking && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4 overflow-y-auto">
-            <div className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8">
+            <div className="mti-modal-enter w-full max-w-2xl rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl my-8">
               <div className="flex items-center justify-between border-b border-slate-200 pb-4">
                 <MTILogo brandShortName={settings.brandShortName || 'MTI'} />
                 <div className="text-right">
@@ -4814,7 +5051,7 @@ export function AdminDashboard() {
           <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
             <form
               onSubmit={handleSaveInquiryModal}
-              className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl"
+              className="mti-modal-enter w-full max-w-lg rounded-2xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl"
             >
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
@@ -4834,12 +5071,19 @@ export function AdminDashboard() {
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Lead Status</label>
-                <select value={inquiryStatusDraft} onChange={(e) => setInquiryStatusDraft(e.target.value as Inquiry['status'])} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
-                  <option value="new">new</option>
-                  <option value="contacted">contacted</option>
-                  <option value="in_progress">in_progress</option>
-                  <option value="resolved">resolved</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Lead status"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={210}
+                  value={inquiryStatusDraft}
+                  onChange={(val) => setInquiryStatusDraft(val as Inquiry['status'])}
+                  options={[
+                    { value: 'new', label: 'New' },
+                    { value: 'contacted', label: 'Contacted' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'resolved', label: 'Resolved' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Staff Response / Internal Handling Notes</label>

@@ -242,7 +242,7 @@ export function PassengerManifestForm({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-                <div className="w-full sm:w-auto min-w-[205px]">
+                <div className="w-full sm:w-auto sm:min-w-[245px]">
                   <AnimatedSelectField
                     ariaLabel={`Passenger ${idx + 1} type`}
                     size="md"
@@ -250,12 +250,12 @@ export function PassengerManifestForm({
                     onChange={(val) => updateAt(idx, { paxType: val as BookingPassenger['paxType'] })}
                     options={PAX_TYPE_OPTIONS}
                     align="right"
-                    dropdownMinWidth={230}
+                    dropdownMinWidth={260}
                   />
                 </div>
 
                 {savedTravelers.length > 0 && (
-                  <div className="w-full sm:w-auto min-w-[235px]">
+                  <div className="w-full sm:w-auto sm:min-w-[245px]">
                     <AnimatedSelectField
                       ariaLabel={`Fill traveler ${idx + 1} from saved`}
                       size="md"
@@ -301,7 +301,7 @@ export function PassengerManifestForm({
             </div>
 
             {/* Name + DOB + Gender */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
                   Given Name (First) <span className="text-rose-600">*</span>
@@ -364,7 +364,7 @@ export function PassengerManifestForm({
             </div>
 
             {/* Passport & Nationality details */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center gap-1">
                   <Globe className="h-3 w-3 text-[#00026E]" />

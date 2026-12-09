@@ -572,55 +572,65 @@ export function HomeStorefront({
                       <button
                         type="button"
                         onClick={() => setTravelerPopover((v) => !v)}
-                        className="mti-search-box w-full h-full text-left rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer"
+                        className="mti-search-box w-full h-full min-h-[76px] text-left rounded-xl border border-slate-200 bg-white px-4 py-3 cursor-pointer"
                       >
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Traveler, Class
+                          Traveler &amp; Cabin Class
                         </span>
-                        <span className="block font-bold text-[#00026E] text-sm mt-0.5">
-                          {totalFlightTravelers} Traveler{totalFlightTravelers > 1 ? 's' : ''}
+                        <span className="block font-extrabold text-[#00026E] text-sm mt-1 tabular-nums">
+                          {adults} Adult · {children} Child · {infants} Infant
                         </span>
-                        <span className="block text-[11px] text-slate-500">{cabinName}</span>
+                        <span className="block text-xs font-semibold text-slate-600 mt-0.5">
+                          {totalFlightTravelers} Traveler{totalFlightTravelers > 1 ? 's' : ''} · {cabinName}
+                        </span>
                       </button>
 
                       {travelerPopover && (
-                        <div className="mti-dropdown-enter absolute right-0 top-full mt-2 w-72 rounded-xl bg-white border border-slate-200 shadow-2xl p-4 z-30 space-y-3">
-                          <div className="flex items-center justify-between">
+                        <div className="mti-dropdown-enter absolute right-0 top-full mt-2 w-80 sm:w-[360px] rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 z-40 space-y-4">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-[#00026E]">
+                              Select Travelers &amp; Class
+                            </span>
+                            <span className="text-xs font-bold text-[#00026E] bg-[#FCCD03]/40 px-2 py-0.5 rounded-md tabular-nums">
+                              {totalFlightTravelers} Total
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3">
                             <div>
-                              <p className="text-xs font-bold text-[#00026E]">Adults</p>
-                              <p className="text-[11px] text-slate-400">12+ years</p>
+                              <p className="text-sm font-extrabold text-[#00026E]">Adults</p>
+                              <p className="text-xs text-slate-500">12+ years</p>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button type="button" onClick={() => setAdults(Math.max(1, adults - 1))} className="h-7 w-7 rounded border border-slate-200 font-bold">-</button>
-                              <span className="w-5 text-center text-xs font-bold">{adults}</span>
-                              <button type="button" onClick={() => setAdults(Math.min(9, adults + 1))} className="h-7 w-7 rounded border border-slate-200 font-bold">+</button>
+                            <div className="flex items-center gap-2.5">
+                              <button type="button" onClick={() => setAdults(Math.max(1, adults - 1))} className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer">-</button>
+                              <span className="w-7 text-center text-sm font-extrabold text-[#00026E] tabular-nums">{adults}</span>
+                              <button type="button" onClick={() => setAdults(Math.min(9, adults + 1))} className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer">+</button>
                             </div>
                           </div>
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-3">
                             <div>
-                              <p className="text-xs font-bold text-[#00026E]">Children</p>
-                              <p className="text-[11px] text-slate-400">2 - 11 years</p>
+                              <p className="text-sm font-extrabold text-[#00026E]">Children</p>
+                              <p className="text-xs text-slate-500">2 - 11 years</p>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button type="button" onClick={() => setChildren(Math.max(0, children - 1))} className="h-7 w-7 rounded border border-slate-200 font-bold">-</button>
-                              <span className="w-5 text-center text-xs font-bold">{children}</span>
-                              <button type="button" onClick={() => setChildren(Math.min(6, children + 1))} className="h-7 w-7 rounded border border-slate-200 font-bold">+</button>
+                            <div className="flex items-center gap-2.5">
+                              <button type="button" onClick={() => setChildren(Math.max(0, children - 1))} className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer">-</button>
+                              <span className="w-7 text-center text-sm font-extrabold text-[#00026E] tabular-nums">{children}</span>
+                              <button type="button" onClick={() => setChildren(Math.min(6, children + 1))} className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer">+</button>
                             </div>
                           </div>
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-3">
                             <div>
-                              <p className="text-xs font-bold text-[#00026E]">Infants</p>
-                              <p className="text-[11px] text-slate-400">Under 2 years</p>
+                              <p className="text-sm font-extrabold text-[#00026E]">Infants</p>
+                              <p className="text-xs text-slate-500">Under 2 years</p>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button type="button" onClick={() => setInfants(Math.max(0, infants - 1))} className="h-7 w-7 rounded border border-slate-200 font-bold">-</button>
-                              <span className="w-5 text-center text-xs font-bold">{infants}</span>
-                              <button type="button" onClick={() => setInfants(Math.min(4, infants + 1))} className="h-7 w-7 rounded border border-slate-200 font-bold">+</button>
+                            <div className="flex items-center gap-2.5">
+                              <button type="button" onClick={() => setInfants(Math.max(0, infants - 1))} className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer">-</button>
+                              <span className="w-7 text-center text-sm font-extrabold text-[#00026E] tabular-nums">{infants}</span>
+                              <button type="button" onClick={() => setInfants(Math.min(4, infants + 1))} className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer">+</button>
                             </div>
                           </div>
-                          <div className="pt-2 border-t border-slate-100">
-                            <p className="text-[11px] font-bold text-slate-500 mb-1.5">Class</p>
-                            <div className="grid grid-cols-2 gap-1.5">
+                          <div className="pt-3 border-t border-slate-100">
+                            <p className="text-xs font-extrabold text-slate-600 mb-2">Cabin Class</p>
+                            <div className="grid grid-cols-2 gap-2">
                               {(
                                 [
                                   ['ECO', 'Economy'],
@@ -633,10 +643,10 @@ export function HomeStorefront({
                                   key={code}
                                   type="button"
                                   onClick={() => setCabinClass(code)}
-                                  className={`py-1.5 rounded text-xs font-semibold border cursor-pointer ${
+                                  className={`py-2 px-2.5 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
                                     cabinClass === code
                                       ? 'bg-[#00026E] text-white border-[#00026E]'
-                                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#00026E]/40'
                                   }`}
                                 >
                                   {label}
@@ -647,9 +657,9 @@ export function HomeStorefront({
                           <button
                             type="button"
                             onClick={() => setTravelerPopover(false)}
-                            className="w-full rounded-lg bg-[#FCCD03] py-1.5 text-xs font-bold text-[#00026E] cursor-pointer"
+                            className="mti-cta-sheen w-full rounded-xl bg-[#FCCD03] hover:bg-[#eab308] py-2.5 text-xs font-extrabold text-[#00026E] cursor-pointer"
                           >
-                            Done
+                            Apply Selection
                           </button>
                         </div>
                       )}
@@ -841,41 +851,52 @@ export function HomeStorefront({
                       <button
                         type="button"
                         onClick={() => setHotelGuestsPopover((v) => !v)}
-                        className="mti-search-box w-full h-full text-left rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 cursor-pointer"
+                        className="mti-search-box w-full h-full min-h-[76px] text-left rounded-xl border border-slate-200 bg-white px-4 py-3 cursor-pointer"
                       >
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                           Rooms &amp; Guests
                         </span>
-                        <span className="block font-bold text-[#00026E] text-sm mt-0.5">
-                          {hotelRooms} Room, {hotelAdults + hotelChildren} Guests
+                        <span className="block font-extrabold text-[#00026E] text-sm mt-1 tabular-nums">
+                          {hotelRooms} Room{hotelRooms > 1 ? 's' : ''} · {hotelAdults + hotelChildren} Guests
                         </span>
-                        <span className="block text-[11px] text-slate-500">
-                          {hotelAdults} Adults · {hotelChildren} Children
+                        <span className="block text-xs font-semibold text-slate-600 mt-0.5 tabular-nums">
+                          {hotelAdults} Adult{hotelAdults > 1 ? 's' : ''} · {hotelChildren} Child{hotelChildren === 1 ? '' : 'ren'}
                         </span>
                       </button>
 
                       {hotelGuestsPopover && (
-                        <div className="mti-dropdown-enter absolute right-0 top-full mt-2 w-64 rounded-xl bg-white border border-slate-200 shadow-2xl p-4 z-30 space-y-3">
+                        <div className="mti-dropdown-enter absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 z-40 space-y-4">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                            <span className="text-xs font-extrabold uppercase tracking-wider text-[#00026E]">
+                              Rooms &amp; Guests
+                            </span>
+                            <span className="text-xs font-bold text-[#00026E] bg-[#FCCD03]/40 px-2 py-0.5 rounded-md tabular-nums">
+                              {hotelAdults + hotelChildren} Guests
+                            </span>
+                          </div>
                           {[
-                            ['Rooms', hotelRooms, setHotelRooms, 1, 5],
-                            ['Adults', hotelAdults, setHotelAdults, 1, 9],
-                            ['Children', hotelChildren, setHotelChildren, 0, 6],
-                          ].map(([label, val, setter, min, max]) => (
-                            <div key={label as string} className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-[#00026E]">{label as string}</span>
-                              <div className="flex items-center gap-2">
+                            ['Rooms', 'Private suites', hotelRooms, setHotelRooms, 1, 5],
+                            ['Adults', '12+ years', hotelAdults, setHotelAdults, 1, 9],
+                            ['Children', '0 - 11 years', hotelChildren, setHotelChildren, 0, 6],
+                          ].map(([label, sub, val, setter, min, max]) => (
+                            <div key={label as string} className="flex items-center justify-between gap-3">
+                              <div>
+                                <span className="block text-sm font-extrabold text-[#00026E]">{label as string}</span>
+                                <span className="block text-xs text-slate-500">{sub as string}</span>
+                              </div>
+                              <div className="flex items-center gap-2.5">
                                 <button
                                   type="button"
                                   onClick={() => (setter as (n: number) => void)(Math.max(min as number, (val as number) - 1))}
-                                  className="h-7 w-7 rounded border border-slate-200 font-bold"
+                                  className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer"
                                 >
                                   -
                                 </button>
-                                <span className="w-5 text-center text-xs font-bold">{val as number}</span>
+                                <span className="w-7 text-center text-sm font-extrabold text-[#00026E] tabular-nums">{val as number}</span>
                                 <button
                                   type="button"
                                   onClick={() => (setter as (n: number) => void)(Math.min(max as number, (val as number) + 1))}
-                                  className="h-7 w-7 rounded border border-slate-200 font-bold"
+                                  className="h-8 w-8 rounded-lg border border-slate-200 hover:border-[#00026E] font-extrabold text-sm cursor-pointer"
                                 >
                                   +
                                 </button>
@@ -885,9 +906,9 @@ export function HomeStorefront({
                           <button
                             type="button"
                             onClick={() => setHotelGuestsPopover(false)}
-                            className="w-full rounded-lg bg-[#FCCD03] py-1.5 text-xs font-bold text-[#00026E] cursor-pointer"
+                            className="mti-cta-sheen w-full rounded-xl bg-[#FCCD03] hover:bg-[#eab308] py-2.5 text-xs font-extrabold text-[#00026E] cursor-pointer"
                           >
-                            Apply
+                            Apply Selection
                           </button>
                         </div>
                       )}

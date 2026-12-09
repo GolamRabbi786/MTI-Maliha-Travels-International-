@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { formatUserFacingError } from '../lib/businessLogic.ts';
 import { createInquiryDoc } from '../lib/firestoreService.ts';
 import { InlineSpinner } from './BrandEmblems.tsx';
+import { AnimatedSelectField } from './AnimatedFormControls.tsx';
 
 interface SupportChatDrawerProps {
   open: boolean;
@@ -72,7 +73,7 @@ export function SupportChatDrawer({ open, onClose, onRequireAuth }: SupportChatD
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={onClose}>
       <div
-        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col"
+        className="mti-panel-enter w-full max-w-md bg-white h-full shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bg-[#00026E] text-white px-5 py-4 flex items-center justify-between">
@@ -125,17 +126,20 @@ export function SupportChatDrawer({ open, onClose, onRequireAuth }: SupportChatD
           <form onSubmit={handleSubmit} className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Topic</label>
-              <select
+              <AnimatedSelectField
+                ariaLabel="Support topic"
+                showDescriptionInTrigger={false}
+                dropdownMinWidth={260}
                 value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900"
-              >
-                <option>Flight / Hotel Support</option>
-                <option>Date Change or Refund</option>
-                <option>Visa Application Inquiry</option>
-                <option>Payment / bKash Verification</option>
-                <option>Tour Package Custom Request</option>
-              </select>
+                onChange={setTopic}
+                options={[
+                  { value: 'Flight / Hotel Support', label: 'Flight / Hotel Support' },
+                  { value: 'Date Change or Refund', label: 'Date Change or Refund' },
+                  { value: 'Visa Application Inquiry', label: 'Visa Application Inquiry' },
+                  { value: 'Payment / bKash Verification', label: 'Payment / bKash Verification' },
+                  { value: 'Tour Package Custom Request', label: 'Tour Package Custom Request' },
+                ]}
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

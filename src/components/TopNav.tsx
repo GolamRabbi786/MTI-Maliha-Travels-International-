@@ -211,51 +211,6 @@ export function TopNav({
               </div>
             )}
 
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => onNavigate('admin')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  activeRoute === 'admin'
-                    ? 'bg-[#FCCD03] text-[#00026E]'
-                    : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>Admin Panel</span>
-              </button>
-            )}
-
-            {!isAdmin && isManager && (
-              <button
-                type="button"
-                onClick={() => onNavigate('manager')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  activeRoute === 'manager'
-                    ? 'bg-[#FCCD03] text-[#00026E]'
-                    : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
-                }`}
-              >
-                <Briefcase className="h-3.5 w-3.5" />
-                <span>Manager Portal</span>
-              </button>
-            )}
-
-            {!isAdmin && !isManager && isStaff && (
-              <button
-                type="button"
-                onClick={() => onNavigate('staff')}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg px-2.5 xl:px-3 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  activeRoute === 'staff'
-                    ? 'bg-[#FCCD03] text-[#00026E]'
-                    : 'bg-slate-100 text-[#00026E] hover:bg-slate-200'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>Staff Desk</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => setDrawerOpen((v) => !v)}
@@ -272,7 +227,7 @@ export function TopNav({
       {drawerOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-[1px]" onClick={() => setDrawerOpen(false)}>
           <div
-            className="bg-white border-b border-slate-200 shadow-2xl"
+            className="mti-panel-enter bg-white border-b border-slate-200 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between border-b border-slate-100">

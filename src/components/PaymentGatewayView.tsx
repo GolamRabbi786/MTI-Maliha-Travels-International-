@@ -294,6 +294,7 @@ export function PaymentGatewayView({
     promotions,
     resendVerification,
     refreshProfile,
+    signInWithGoogle,
   } = useAuth();
   const target = booking ?? draftBooking;
 
@@ -501,6 +502,21 @@ export function PaymentGatewayView({
     }
   };
 
+  const handleInstantGoogleVerify = async () => {
+    setRefreshingAccount(true);
+    setError('');
+    setVerifyingStatus('');
+    try {
+      await signInWithGoogle();
+      await refreshProfile();
+      setVerifyingStatus('Google account verified! Your payment session is unlocked.');
+    } catch (err) {
+      setError(formatUserFacingError(err, 'Unable to complete Google verification.'));
+    } finally {
+      setRefreshingAccount(false);
+    }
+  };
+
   const handleResendVerificationEmail = async () => {
     setError('');
     setVerifyingStatus('');
@@ -547,9 +563,15 @@ export function PaymentGatewayView({
       onRequireAuth();
       return;
     }
+    try {
+      await firebaseUser.reload();
+      await firebaseUser.getIdToken(true);
+    } catch {
+      // Proceed and let auth check below handle stale/unverified state
+    }
     if (!firebaseUser.emailVerified) {
       setError(
-        'Your account email is not verified yet. Please click "Send Verification Link" above, confirm in your inbox, and press "Refresh Status".',
+        'Your account email is not verified yet. Please click "Verify with Google (Instant)" or confirm your email link and press "Refresh Status".',
       );
       return;
     }
@@ -634,6 +656,7 @@ export function PaymentGatewayView({
     setSubmitting(true);
     try {
       await new Promise((r) => setTimeout(r, 700));
+      await firebaseUser.getIdToken(true).catch(() => undefined);
       let persisted: Booking;
       if (booking) {
         const mergedNotes = [booking.notes?.trim(), `${methodLabel}: ${paymentNote}`]
@@ -655,6 +678,7 @@ export function PaymentGatewayView({
             const msg = staffErr instanceof Error ? staffErr.message.toLowerCase() : '';
             if (msg.includes('permission') || msg.includes('insufficient')) {
               await firebaseUser.getIdToken(true).catch(() => undefined);
+              await new Promise((r) => setTimeout(r, 250));
               if (booking.status === 'pending' && booking.paymentStatus === 'unpaid') {
                 await submitBookingPaymentCustomer(booking.id, {
                   paymentMethod: methodLabel,
@@ -666,10 +690,24 @@ export function PaymentGatewayView({
             }
           }
         } else {
-          await submitBookingPaymentCustomer(booking.id, {
-            paymentMethod: methodLabel,
-            notes: mergedNotes,
-          });
+          try {
+            await submitBookingPaymentCustomer(booking.id, {
+              paymentMethod: methodLabel,
+              notes: mergedNotes,
+            });
+          } catch (custErr) {
+            const msg = custErr instanceof Error ? custErr.message.toLowerCase() : '';
+            if (msg.includes('permission') || msg.includes('insufficient')) {
+              await firebaseUser.getIdToken(true).catch(() => undefined);
+              await new Promise((r) => setTimeout(r, 250));
+              await submitBookingPaymentCustomer(booking.id, {
+                paymentMethod: methodLabel,
+                notes: mergedNotes,
+              });
+            } else {
+              throw custErr;
+            }
+          }
         }
         persisted = {
           ...booking,
@@ -703,6 +741,7 @@ export function PaymentGatewayView({
           const msg = createErr instanceof Error ? createErr.message.toLowerCase() : '';
           if (msg.includes('permission') || msg.includes('insufficient')) {
             await firebaseUser.getIdToken(true).catch(() => undefined);
+            await new Promise((r) => setTimeout(r, 250));
             if (isManager) {
               finalPayload = {
                 ...basePayload,
@@ -1028,11 +1067,19 @@ export function PaymentGatewayView({
                 <div>
                   <p className="font-extrabold">Verify Your Email to Authorize Payment ({firebaseUser.email})</p>
                   <p className="text-[11px] text-amber-900 mt-0.5">
-                    To prevent booking permission errors, confirm the verification link sent to your email, or sign in with Google for instant verification.
+                    Confirm the verification link sent to your email and click &quot;Refresh Status&quot;, or click &quot;Verify with Google (Instant)&quot; for immediate access.
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={refreshingAccount}
+                  onClick={() => void handleInstantGoogleVerify()}
+                  className="mti-cta-sheen rounded-xl bg-[#FCCD03] hover:bg-[#eab308] px-3.5 py-2 text-xs font-extrabold text-[#00026E] cursor-pointer disabled:opacity-60"
+                >
+                  Verify with Google (Instant)
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleResendVerificationEmail()}
@@ -1057,7 +1104,14 @@ export function PaymentGatewayView({
               </p>
             )}
           </div>
-        ) : null}
+        ) : (
+          <div className="mti-panel-enter rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-800">
+            <span className="inline-flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              Email verified! Your payment session is now unlocked and ready.
+            </span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Payment Methods List with Official Brand Logos */}
@@ -1152,15 +1206,24 @@ export function PaymentGatewayView({
                   <div className="flex flex-wrap gap-2 pl-6">
                     <button
                       type="button"
+                      disabled={refreshingAccount}
+                      onClick={() => void handleInstantGoogleVerify()}
+                      className="rounded-lg bg-[#FCCD03] hover:bg-[#eab308] px-3 py-1.5 text-[11px] font-extrabold text-[#00026E] cursor-pointer disabled:opacity-60"
+                    >
+                      Verify with Google (Instant)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={refreshingAccount}
                       onClick={() => void handleRefreshAccountStatus()}
-                      className="rounded-lg bg-white border border-rose-300 px-2.5 py-1 text-[11px] font-extrabold text-[#00026E] hover:bg-rose-100/50 cursor-pointer inline-flex items-center gap-1"
+                      className="rounded-lg bg-white border border-rose-300 px-3 py-1.5 text-[11px] font-extrabold text-[#00026E] hover:bg-rose-100/50 cursor-pointer inline-flex items-center gap-1"
                     >
                       <RefreshCw className="h-3 w-3" /> Refresh Account &amp; Retry
                     </button>
                     <button
                       type="button"
                       onClick={onRequireAuth}
-                      className="rounded-lg bg-[#00026E] px-2.5 py-1 text-[11px] font-extrabold text-white cursor-pointer"
+                      className="rounded-lg bg-[#00026E] px-3 py-1.5 text-[11px] font-extrabold text-white cursor-pointer"
                     >
                       Switch / Verify Account
                     </button>

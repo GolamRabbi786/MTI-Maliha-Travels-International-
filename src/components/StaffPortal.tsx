@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { AirlineVerificationPanel } from './AirlineVerificationPanel.tsx';
+import { AnimatedSelectField } from './AnimatedFormControls.tsx';
 import { MTILogo } from './TopNav.tsx';
 import { AviationLoader, InlineSpinner } from './BrandEmblems.tsx';
 import { PaymentLogo } from './PaymentLogos.tsx';
@@ -390,47 +391,62 @@ export function StaffPortal() {
                     className="mti-search-box rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs w-64"
                   />
                 </div>
-                <select
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by ticket delivery status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[185px]"
+                  dropdownMinWidth={220}
                   value={bkDelivery}
-                  onChange={(e) => {
-                    setBkDelivery(e.target.value);
+                  onChange={(val) => {
+                    setBkDelivery(val);
                     setBkPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Delivery States</option>
-                  <option value="pending">Ticket Pending</option>
-                  <option value="issued">PNR Issued</option>
-                  <option value="delivered">Delivered to Customer</option>
-                </select>
-                <select
+                  options={[
+                    { value: 'all', label: 'All Delivery States' },
+                    { value: 'pending', label: 'Ticket Pending' },
+                    { value: 'issued', label: 'PNR Issued' },
+                    { value: 'delivered', label: 'Delivered to Customer' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by booking status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={185}
                   value={bkStatus}
-                  onChange={(e) => {
-                    setBkStatus(e.target.value);
+                  onChange={(val) => {
+                    setBkStatus(val);
                     setBkPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="pending">pending</option>
-                  <option value="confirmed">confirmed</option>
-                  <option value="checked_in">checked_in</option>
-                  <option value="completed">completed</option>
-                  <option value="cancelled">cancelled</option>
-                </select>
-                <select
+                  options={[
+                    { value: 'all', label: 'All Statuses' },
+                    { value: 'pending', label: 'Pending' },
+                    { value: 'confirmed', label: 'Confirmed' },
+                    { value: 'checked_in', label: 'Checked In' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ]}
+                />
+                <AnimatedSelectField
+                  ariaLabel="Filter bookings by payment status"
+                  size="sm"
+                  showDescriptionInTrigger={false}
+                  className="w-[155px]"
+                  dropdownMinWidth={185}
                   value={bkPayStatus}
-                  onChange={(e) => {
-                    setBkPayStatus(e.target.value);
+                  onChange={(val) => {
+                    setBkPayStatus(val);
                     setBkPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-                >
-                  <option value="all">All Payments</option>
-                  <option value="paid">Paid</option>
-                  <option value="unpaid">Unpaid</option>
-                  <option value="refunded">Refunded</option>
-                </select>
+                  options={[
+                    { value: 'all', label: 'All Payments' },
+                    { value: 'paid', label: 'Paid' },
+                    { value: 'unpaid', label: 'Unpaid' },
+                    { value: 'refunded', label: 'Refunded' },
+                  ]}
+                />
               </div>
               <span className="text-[11px] font-semibold text-slate-500">
                 Enter Reservation PNR, Airline PNR &amp; Ticket Number to unlock customer E-Tickets
@@ -581,7 +597,7 @@ export function StaffPortal() {
         )}
 
         {tab === 'inquiries' && (
-          <div className="rounded-xl bg-white border border-slate-200 p-5 space-y-4">
+          <div className="mti-panel-enter rounded-xl bg-white border border-slate-200 p-5 space-y-4">
             <div className="flex flex-wrap gap-2">
               <input
                 type="text"
@@ -593,20 +609,25 @@ export function StaffPortal() {
                 placeholder="Search customer, destination, inquiry..."
                 className="mti-search-box rounded-lg border border-slate-200 px-3 py-1.5 text-xs w-64"
               />
-              <select
+              <AnimatedSelectField
+                ariaLabel="Filter inquiries by lead status"
+                size="sm"
+                showDescriptionInTrigger={false}
+                className="w-[175px]"
+                dropdownMinWidth={200}
                 value={inqStatus}
-                onChange={(e) => {
-                  setInqStatus(e.target.value);
+                onChange={(val) => {
+                  setInqStatus(val);
                   setInqPage(1);
                 }}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold"
-              >
-                <option value="all">All Lead Statuses</option>
-                <option value="new">New</option>
-                <option value="contacted">Contacted</option>
-                <option value="in_progress">In Progress</option>
-                <option value="resolved">Resolved</option>
-              </select>
+                options={[
+                  { value: 'all', label: 'All Lead Statuses' },
+                  { value: 'new', label: 'New' },
+                  { value: 'contacted', label: 'Contacted' },
+                  { value: 'in_progress', label: 'In Progress' },
+                  { value: 'resolved', label: 'Resolved' },
+                ]}
+              />
             </div>
 
             <div className="overflow-x-auto">
@@ -780,46 +801,57 @@ export function StaffPortal() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Ticket Delivery Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Ticket delivery status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={230}
                     value={deliveryForm.ticketDeliveryStatus}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setDeliveryForm({
                         ...deliveryForm,
-                        ticketDeliveryStatus: e.target.value as NonNullable<Booking['ticketDeliveryStatus']>,
+                        ticketDeliveryStatus: val as NonNullable<Booking['ticketDeliveryStatus']>,
                       })
                     }
-                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                  >
-                    <option value="pending">pending (hidden from traveler)</option>
-                    <option value="issued">issued (visible to traveler)</option>
-                    <option value="delivered">delivered (visible to traveler)</option>
-                  </select>
+                    options={[
+                      { value: 'pending', label: 'Pending', description: 'Hidden from traveler' },
+                      { value: 'issued', label: 'PNR Issued', description: 'Visible to traveler' },
+                      { value: 'delivered', label: 'Delivered', description: 'Unlocked for traveler' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Booking Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Booking status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={195}
                     value={deliveryForm.status}
-                    onChange={(e) => setDeliveryForm({ ...deliveryForm, status: e.target.value as BookingStatus })}
-                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                  >
-                    <option value="pending">pending</option>
-                    <option value="confirmed">confirmed</option>
-                    <option value="checked_in">checked_in</option>
-                    <option value="completed">completed</option>
-                    <option value="cancelled">cancelled</option>
-                  </select>
+                    onChange={(val) => setDeliveryForm({ ...deliveryForm, status: val as BookingStatus })}
+                    options={[
+                      { value: 'pending', label: 'Pending' },
+                      { value: 'confirmed', label: 'Confirmed' },
+                      { value: 'checked_in', label: 'Checked In' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
-                  <select
+                  <AnimatedSelectField
+                    ariaLabel="Payment status"
+                    showDescriptionInTrigger={false}
+                    dropdownMinWidth={185}
                     value={deliveryForm.paymentStatus}
-                    onChange={(e) => setDeliveryForm({ ...deliveryForm, paymentStatus: e.target.value as Booking['paymentStatus'] })}
-                    className="w-full rounded border border-slate-200 px-3 py-2 font-bold"
-                  >
-                    <option value="unpaid">unpaid</option>
-                    <option value="paid">paid</option>
-                    <option value="refunded">refunded</option>
-                  </select>
+                    onChange={(val) =>
+                      setDeliveryForm({ ...deliveryForm, paymentStatus: val as Booking['paymentStatus'] })
+                    }
+                    options={[
+                      { value: 'unpaid', label: 'Unpaid' },
+                      { value: 'paid', label: 'Paid' },
+                      { value: 'refunded', label: 'Refunded' },
+                    ]}
+                  />
                 </div>
                 <div className="sm:col-span-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1029,12 +1061,19 @@ export function StaffPortal() {
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Lead Status</label>
-                <select value={inquiryStatusDraft} onChange={(e) => setInquiryStatusDraft(e.target.value as Inquiry['status'])} className="w-full rounded border border-slate-200 px-3 py-2 font-bold">
-                  <option value="new">new</option>
-                  <option value="contacted">contacted</option>
-                  <option value="in_progress">in_progress</option>
-                  <option value="resolved">resolved</option>
-                </select>
+                <AnimatedSelectField
+                  ariaLabel="Lead status"
+                  showDescriptionInTrigger={false}
+                  dropdownMinWidth={220}
+                  value={inquiryStatusDraft}
+                  onChange={(val) => setInquiryStatusDraft(val as Inquiry['status'])}
+                  options={[
+                    { value: 'new', label: 'New' },
+                    { value: 'contacted', label: 'Contacted' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'resolved', label: 'Resolved' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Staff Response Notes</label>

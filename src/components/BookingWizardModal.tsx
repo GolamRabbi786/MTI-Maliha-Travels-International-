@@ -165,6 +165,13 @@ export function BookingWizardModal({
       return;
     }
 
+    try {
+      await firebaseUser.reload();
+      await firebaseUser.getIdToken(true);
+    } catch {
+      // Proceed to check emailVerified state
+    }
+
     if (!firebaseUser.emailVerified) {
       setError('Please verify your email address before creating a confirmed booking.');
       return;
@@ -242,7 +249,7 @@ export function BookingWizardModal({
       aria-labelledby="booking-wizard-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6 my-8 max-h-[92vh] overflow-y-auto">
+      <div className="mti-modal-enter w-full max-w-3xl bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-6 my-8 max-h-[92vh] overflow-y-auto shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-medium text-slate-500">
@@ -345,7 +352,7 @@ export function BookingWizardModal({
                 className="mti-field-box w-full min-h-[42px] px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl bg-white"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-[1.65fr_1fr] gap-2.5">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Start Date
